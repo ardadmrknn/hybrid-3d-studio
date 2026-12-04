@@ -1,16 +1,27 @@
 # Hibrit 3B Karakter Stüdyosu (`img2threejs` + `Three.js`)
 
+> **🌐 Canlı Demo:** **[https://ardadmrknn.github.io/hybrid-3d-studio/](https://ardadmrknn.github.io/hybrid-3d-studio/)**
+
 4 yönlü (ön, arka, sağ ve sol) referans görsellerden yola çıkarak harici `.glb` dosyası indirmeye gerek kalmadan, tamamen tarayıcı içinde **prosedürel** ve **low-poly rigli (`SkinnedMesh`)** Three.js karakterleri üreten etkileşimli 3B stüdyo.
 
 ## Öne Çıkan Özellikler
 
 - **Çift Karakter Desteği:**
-  - **🤖 Scout Explorer Robot 3B:** Modüler mekanik gövde, asimetrik sırt rayı, parlak vizör, 19 eklem (`66.112` üçgen).
-  - **🌙 Luna — Stylized Low-Poly 3B:** Kaynaklı düşük poligon ağ + 17 kemikli `SkinnedMesh` iskelet, prosedürel göz/saç/çorap `CanvasTexture` dokuları ve esnek saç fiziği (`4.162` üçgen).
-- **Gerçek Zamanlı Rig & Pozlama:** `Raycaster` ile parça seçimi, `TransformControls` yerel eklem gizmosu, 3 eksenli eklem sürgüleri ve patlatılmış görünüm (explode).
+  - **🤖 Scout Explorer Robot 3B:** Modüler mekanik gövde, asimetrik sırt rayı, parlak vizör, `19` eklem (`66.112` üçgen).
+  - **🌙 Luna — Stylized Low-Poly 3B:** Kaynaklı düşük poligon ağ + `17` kemikli `SkinnedMesh` iskelet, prosedürel göz/saç/çorap `CanvasTexture` dokuları ve esnek saç fiziği (`4.162` üçgen).
+- **Mobil & `9:16` Dikey Ekran Uyumlu Arayüz:** Dikey ekran oranına göre otomatik kamera kadrajı, açılabilir alt kontrol çekmecesi, alt hızlı erişim çubuğu ve dokunmatik `OrbitControls` / `TransformControls` desteği.
+- **Gerçek Zamanlı Rig & Pozlama:** `Raycaster` ile parça seçimi, yerel eksenli eklem döndürme gizmosu, 3 eksenli eklem sürgüleri ve patlatılmış görünüm (explode).
 - **6 Animasyon & Stüdyo Işıklandırma:** A-Poz, Yan Nötr, Idle, Yürüyüş, Selam Ver, Hover + Referans Stüdyo / Hangar / Kabartma ışık önayarları.
 - **İstemci Tarafı Dışa Aktarma:** `GLTFExporter` ile doğrudan tarayıcıdan `.glb` ve parça manifestosu `.json` indirme.
-- **Sistem & Referans Vitrini:** Üst bardaki **ℹ️ Sistem Hakkında** düğmesiyle 4 adımlı mimariyi ve 4 yönlü referans görsellerini inceleyin.
+- **Sistem & Referans Vitrini:** Üst bardaki **ℹ️ Sistem Hakkında** düğmesiyle 4 adımlı mimariyi ve sıkıştırılmış 4 yönlü referans görsellerini doğrudan stüdyo içinde inceleyin.
+
+## 4 Yönlü Referans Şeritleri
+
+### Scout Explorer Robot 3B
+![Scout Explorer Robot 4 Yönlü Referans Görselleri](public/refs/robot-views.webp)
+
+### Luna — Stylized Low-Poly 3B
+![Luna 4 Yönlü Referans Görselleri](public/refs/luna-views.webp)
 
 ## Yerel Geliştirme
 
@@ -19,17 +30,16 @@ npm install
 npm run dev
 ```
 
-Üretim derlemesi:
+Üretim derlemesi ve önizleme:
 
 ```bash
 npm run build
 npm run preview
 ```
 
-## GitHub Pages ile Yayınlama
+## GitHub Pages Yayını
 
-Bu depo `.github/workflows/deploy.yml` ve dinamik `vite.config.ts` (`base` yolu otomatik olarak `<kullanici>.github.io` veya `<kullanici>.github.io/<repo>/` için ayarlanır) ile hazır gelir:
+Canlı site **[https://ardadmrknn.github.io/hybrid-3d-studio/](https://ardadmrknn.github.io/hybrid-3d-studio/)** adresinde [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) üzerinden otomatik yayınlanır:
 
-1. GitHub'da yeni bir repo oluşturun (ör. `hybrid-3d-studio`).
-2. `Settings -> Pages -> Build and deployment -> Source` seçeneğini **GitHub Actions** yapın.
-3. Kodu `main` dalına pushlayın — iş akışı otomatik derleyip yayınlayacaktır.
+- [`vite.config.ts`](vite.config.ts), `GITHUB_REPOSITORY` değerine göre `/<repo>/` veya `<kullanici>.github.io` kök yolunu otomatik çözümler.
+- Kendi fork'unuzda yayınlamak için `Settings -> Pages -> Build and deployment -> Source` ayarını **GitHub Actions** seçip `main` dalına pushlamanız yeterlidir.
