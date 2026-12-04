@@ -1,0 +1,723 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import {
+  createScoutExplorerRobotModel,
+  type ScoutRobotRuntime,
+} from './robot/buildScoutRobot.ts';
+import { createScoutRobotAnimator } from './robot/animations.ts';
+import { createLowPolyLunaModel } from './luna/buildLowPolyLuna.ts';
+import { createStudioScene, type CameraPreset, type LightingPreset } from './robot/sceneSetup.ts';
+import type {
+  AnimationClipId,
+  CharacterEntry,
+  CharacterId,
+  CharacterRuntime,
+  PosePreset,
+} from './types/character.ts';
+
+const params = new URLSearchParams(window.location.search);
+const evalMode = params.get('mode') === 'eval';
+if (evalMode) {
+  document.body.classList.add('eval-mode');
+}
+
+const initialCharParam: CharacterId = params.get('char') === 'luna' ? 'luna' : 'robot';
+const initialPoseParam: PosePreset = params.get('pose') === 'side-neutral' ? 'side-neutral' : 'a-pose';
+const initialViewParam = (params.get('view') as CameraPreset | null) ?? 'hero';
+
+const canvas = document.getElementById('viewport') as HTMLCanvasElement;
+const studio = createStudioScene(canvas);
+const { scene, camera, renderer } = studio;
+
+// Shared pivot visualization markers geometry/material
+const pivotGeo = new THREE.SphereGeometry(0.010, 12, 8);
+const pivotMat = new THREE.MeshBasicMaterial({
+  color: 0x00e5ff,
+  depthTest: false,
+  transparent: true,
+  opacity: 0.9,
+});
+
+function attachPivotMarkers(entry: CharacterEntry) {
+  for (const j of Object.values(entry.runtime.joints)) {
+    if (j.node.getObjectByName(`pivot-marker-${j.id}`)) continue;
+    const marker = new THREE.Mesh(pivotGeo, pivotMat);
+    marker.name = `pivot-marker-${j.id}`;
+    marker.renderOrder = 999;
+    marker.visible = false;
+    j.node.add(marker);
+  }
+}
+
+// ==================== BUILD SCOUT ROBOT (SYNC) ====================
+const robotRoot = createScoutExplorerRobotModel({
+  initialPose: initialPoseParam,
+  showAsymmetricBackpackRail: true,
+});
+const robotNative = robotRoot.userData.sculptRuntime as ScoutRobotRuntime;
+const robotAnimator = createScoutRobotAnimator(robotRoot, robotNative);
+
+const robotRuntime: CharacterRuntime = {
+  nodes: robotNative.nodes,
+  meshes: robotNative.meshes,
+  sockets: robotNative.sockets,
+  colliders: robotNative.colliders,
+  destructionGroups: robotNative.destructionGroups,
+  joints: robotNative.joints,
+  materialsAll: robotNative.materials.all,
+  applyPosePreset: (p) => robotNative.applyPosePreset(p),
+  setExplodeFactor: (f) => robotNative.setExplodeFactor(f),
+  setSpecialOption: (k, v) => {
+    if (k === 'backpack-rail') robotNative.setBackpackRailVisible(v);
+  },
+  dispose: () => robotNative.dispose(),
+};
+
+const robotEntry: CharacterEntry = {
+  id: 'robot',
+  label: 'Scout Explorer Robot 3B',
+  badge: 'Scout Explorer Robot 3B',
+  root: robotRoot,
+  runtime: robotRuntime,
+  animator: robotAnimator,
+  cameraFraming: { targetY: 0.5, dist: 1.86, heroPos: [1.15, 0.72, 1.48] },
+  contactShadowConfig: {
+    positions: [
+      [0.095, 0.001, 0.015],
+      [-0.095, 0.001, 0.015],
+    ],
+    size: [0.22, 0.28],
+  },
+  specialToggle: {
+    key: 'backpack-rail',
+    label: 'Asimetrik Sırt Rayı (-X)',
+    defaultChecked: true,
+  },
+};
+attachPivotMarkers(robotEntry);
+
+const lunaBuilt = createLowPolyLunaModel({
+  initialPose: initialPoseParam,
+});
+
+const lunaEntry: CharacterEntry = {
+  id: 'luna',
+  label: 'Luna — Low-Poly 3B',
+  badge: 'Luna — Stylized Low-Poly 3B',
+  root: lunaBuilt.root,
+  runtime: lunaBuilt.runtime,
+  animator: lunaBuilt.animator,
+  cameraFraming: { targetY: 0.5, dist: 1.86, heroPos: [1.10, 0.70, 1.44] },
+  contactShadowConfig: {
+    positions: [
+      [0.034, 0.001, 0.005],
+      [-0.034, 0.001, 0.005],
+    ],
+    size: [0.13, 0.17],
+  },
+  specialToggle: {
+    key: 'spring-hair',
+    label: 'Esnek Saç Fiziği',
+    defaultChecked: true,
+  },
+};
+attachPivotMarkers(lunaEntry);
+
+const characters: Record<CharacterId, CharacterEntry> = {
+  robot: robotEntry,
+  luna: lunaEntry,
+};
+
+const specialOptionState: Record<CharacterId, boolean> = {
+  robot: true,
+  luna: true,
+};
+
+let activeChar: CharacterEntry = characters[initialCharParam];
+let activeView: CameraPreset = initialViewParam;
+let activeClip: AnimationClipId = initialPoseParam;
+scene.add(activeChar.root);
+activeChar.animator.playClip(activeClip);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 0.55;
+controls.maxDistance = 5.0;
+
+// TransformControls rotation gizmo for direct joint posing
+const transformControls = new TransformControls(camera, renderer.domElement);
+transformControls.setMode('rotate');
+transformControls.setSpace('local');
+transformControls.setSize(0.52);
+const gizmoHelper = transformControls.getHelper();
+gizmoHelper.visible = false;
+scene.add(gizmoHelper);
+
+let gizmoEnabled = false;
+let manualMode = false;
+
+transformControls.addEventListener('dragging-changed', (ev) => {
+  controls.enabled = !ev.value;
+});
+
+transformControls.addEventListener('objectChange', () => {
+  if (selectedJointId) syncJointSliders(selectedJointId);
+});
+
+// ==================== UI REFERENCES ====================
+const charTitleEl = document.getElementById('char-title')!;
+const charButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-char]'));
+const panel = document.getElementById('control-panel')!;
+document.getElementById('toggle-panel')!.addEventListener('click', () => {
+  panel.classList.toggle('collapsed');
+});
+
+// ==================== ABOUT / SHOWCASE MODAL ====================
+const aboutModal = document.getElementById('about-modal')!;
+const refImgRobot = document.getElementById('ref-img-robot') as HTMLImageElement;
+const refImgLuna = document.getElementById('ref-img-luna') as HTMLImageElement;
+let refsLoaded = false;
+
+function openAboutModal() {
+  if (!refsLoaded) {
+    const baseUrl = import.meta.env.BASE_URL.endsWith('/')
+      ? import.meta.env.BASE_URL
+      : `${import.meta.env.BASE_URL}/`;
+    refImgRobot.src = `${baseUrl}refs/robot-views.webp`;
+    refImgLuna.src = `${baseUrl}refs/luna-views.webp`;
+    refsLoaded = true;
+  }
+  aboutModal.hidden = false;
+}
+
+function closeAboutModal() {
+  aboutModal.hidden = true;
+}
+
+document.getElementById('open-about')!.addEventListener('click', openAboutModal);
+document.getElementById('close-about')!.addEventListener('click', closeAboutModal);
+document.getElementById('about-backdrop')!.addEventListener('click', closeAboutModal);
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && !aboutModal.hidden) {
+    closeAboutModal();
+  }
+});
+document.querySelectorAll<HTMLButtonElement>('.ref-jump').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const charId = btn.dataset.jumpChar as CharacterId;
+    switchCharacter(charId);
+    closeAboutModal();
+  });
+});
+
+const camButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-cam]'));
+const setActiveCamButton = (cam: string) => {
+  camButtons.forEach((b) => b.classList.toggle('active', b.dataset.cam === cam));
+};
+setActiveCamButton(initialViewParam);
+camButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const cam = btn.dataset.cam as CameraPreset;
+    activeView = cam;
+    studio.applyCameraPreset(cam, controls, activeChar.cameraFraming);
+    setActiveCamButton(cam);
+  });
+});
+
+const animButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anim]'));
+const setActiveAnimButton = (id: string) => {
+  animButtons.forEach((b) => b.classList.toggle('active', b.dataset.anim === id));
+};
+setActiveAnimButton(initialPoseParam);
+animButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const id = btn.dataset.anim as AnimationClipId;
+    activeClip = id;
+    manualMode = false;
+    activeChar.animator.playClip(id);
+    setActiveAnimButton(id);
+    if (selectedJointId) syncJointSliders(selectedJointId);
+  });
+});
+
+const speedInput = document.getElementById('anim-speed') as HTMLInputElement;
+const speedVal = document.getElementById('anim-speed-val')!;
+let animSpeed = 1.0;
+speedInput.addEventListener('input', () => {
+  animSpeed = parseFloat(speedInput.value);
+  speedVal.textContent = `${animSpeed.toFixed(1)}×`;
+});
+
+// Joint selector & sliders
+const jointSelect = document.getElementById('joint-select') as HTMLSelectElement;
+const jx = document.getElementById('jx') as HTMLInputElement;
+const jy = document.getElementById('jy') as HTMLInputElement;
+const jz = document.getElementById('jz') as HTMLInputElement;
+const jxVal = document.getElementById('jx-val')!;
+const jyVal = document.getElementById('jy-val')!;
+const jzVal = document.getElementById('jz-val')!;
+const selectedInfo = document.getElementById('selected-info')!;
+
+let selectedJointId = '';
+
+function populateJointSelect() {
+  jointSelect.innerHTML = '';
+  const jointList = Object.values(activeChar.runtime.joints);
+  for (const j of jointList) {
+    const opt = document.createElement('option');
+    opt.value = j.id;
+    opt.textContent = j.label;
+    jointSelect.appendChild(opt);
+  }
+  const preferred = activeChar.id === 'luna' ? 'luna-head' : 'helmet';
+  selectedJointId = activeChar.runtime.joints[preferred] ? preferred : (jointList[0]?.id ?? '');
+  jointSelect.value = selectedJointId;
+}
+
+function syncJointSliders(jointId: string) {
+  const j = activeChar.runtime.joints[jointId];
+  if (!j) return;
+  const rx = Math.round(THREE.MathUtils.radToDeg(j.node.rotation.x));
+  const ry = Math.round(THREE.MathUtils.radToDeg(j.node.rotation.y));
+  const rz = Math.round(THREE.MathUtils.radToDeg(j.node.rotation.z));
+  jx.min = String(j.minDeg[0]);
+  jx.max = String(j.maxDeg[0]);
+  jy.min = String(j.minDeg[1]);
+  jy.max = String(j.maxDeg[1]);
+  jz.min = String(j.minDeg[2]);
+  jz.max = String(j.maxDeg[2]);
+  jx.value = String(THREE.MathUtils.clamp(rx, j.minDeg[0], j.maxDeg[0]));
+  jy.value = String(THREE.MathUtils.clamp(ry, j.minDeg[1], j.maxDeg[1]));
+  jz.value = String(THREE.MathUtils.clamp(rz, j.minDeg[2], j.maxDeg[2]));
+  jxVal.textContent = `${jx.value}°`;
+  jyVal.textContent = `${jy.value}°`;
+  jzVal.textContent = `${jz.value}°`;
+}
+
+function selectJoint(jointId: string) {
+  const j = activeChar.runtime.joints[jointId];
+  if (!j) return;
+  selectedJointId = jointId;
+  jointSelect.value = jointId;
+  syncJointSliders(jointId);
+  if (gizmoEnabled) {
+    transformControls.attach(j.node);
+    gizmoHelper.visible = true;
+  }
+}
+
+jointSelect.addEventListener('change', () => selectJoint(jointSelect.value));
+
+function applySliderRotation() {
+  const j = activeChar.runtime.joints[selectedJointId];
+  if (!j) return;
+  if (!manualMode) {
+    manualMode = true;
+    activeChar.animator.stopAll();
+    setActiveAnimButton('');
+  }
+  j.node.rotation.set(
+    THREE.MathUtils.degToRad(parseFloat(jx.value)),
+    THREE.MathUtils.degToRad(parseFloat(jy.value)),
+    THREE.MathUtils.degToRad(parseFloat(jz.value)),
+  );
+  jxVal.textContent = `${jx.value}°`;
+  jyVal.textContent = `${jy.value}°`;
+  jzVal.textContent = `${jz.value}°`;
+}
+[jx, jy, jz].forEach((s) => s.addEventListener('input', applySliderRotation));
+
+const toggleGizmoBtn = document.getElementById('toggle-gizmo')!;
+toggleGizmoBtn.addEventListener('click', () => {
+  gizmoEnabled = !gizmoEnabled;
+  toggleGizmoBtn.textContent = gizmoEnabled ? 'Gizmo: Açık' : 'Gizmo: Kapalı';
+  toggleGizmoBtn.classList.toggle('active', gizmoEnabled);
+  if (gizmoEnabled) {
+    manualMode = true;
+    activeChar.animator.stopAll();
+    setActiveAnimButton('');
+    const j = activeChar.runtime.joints[selectedJointId];
+    if (j) {
+      transformControls.attach(j.node);
+      gizmoHelper.visible = true;
+    }
+  } else {
+    transformControls.detach();
+    gizmoHelper.visible = false;
+  }
+});
+
+document.getElementById('reset-pose')!.addEventListener('click', () => {
+  manualMode = false;
+  activeClip = 'a-pose';
+  activeChar.runtime.applyPosePreset('a-pose');
+  activeChar.animator.playClip('a-pose');
+  setActiveAnimButton('a-pose');
+  syncJointSliders(selectedJointId);
+});
+
+// Explode slider
+const explodeRange = document.getElementById('explode-range') as HTMLInputElement;
+const explodeVal = document.getElementById('explode-val')!;
+explodeRange.addEventListener('input', () => {
+  const pct = parseFloat(explodeRange.value);
+  explodeVal.textContent = `${pct}%`;
+  activeChar.runtime.setExplodeFactor(pct / 100);
+});
+
+// Lighting presets
+const lightButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-light]'));
+lightButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const preset = btn.dataset.light as LightingPreset;
+    studio.applyLightingPreset(preset);
+    lightButtons.forEach((b) => b.classList.toggle('active', b.dataset.light === preset));
+  });
+});
+
+// Toggles
+const optSpecial = document.getElementById('opt-special') as HTMLInputElement;
+const optSpecialLabel = document.getElementById('opt-special-label')!;
+const optPivots = document.getElementById('opt-pivots') as HTMLInputElement;
+const optWire = document.getElementById('opt-wire') as HTMLInputElement;
+
+optSpecial.addEventListener('change', () => {
+  const checked = optSpecial.checked;
+  specialOptionState[activeChar.id] = checked;
+  activeChar.runtime.setSpecialOption?.(activeChar.specialToggle.key, checked);
+});
+
+(document.getElementById('opt-grid') as HTMLInputElement).addEventListener('change', (e) => {
+  studio.setGridVisible((e.target as HTMLInputElement).checked);
+});
+
+function applyPivotVisibility(show: boolean) {
+  activeChar.root.traverse((obj) => {
+    if ((obj as THREE.Mesh).geometry === pivotGeo) {
+      obj.visible = show;
+    }
+  });
+}
+
+optPivots.addEventListener('change', () => {
+  applyPivotVisibility(optPivots.checked);
+});
+
+function applyWireframeState(wf: boolean) {
+  for (const m of activeChar.runtime.materialsAll) {
+    if ('wireframe' in m) {
+      (m as THREE.MeshStandardMaterial).wireframe = wf;
+    }
+  }
+}
+
+optWire.addEventListener('change', () => {
+  applyWireframeState(optWire.checked);
+});
+
+// ==================== RAYCASTING PICKER ====================
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const hoverTag = document.getElementById('hover-tag')!;
+let pickableMeshes: THREE.Mesh[] = Object.values(activeChar.runtime.meshes);
+let hoveredMesh: THREE.Mesh | null = null;
+
+function resolveParentJointId(obj: THREE.Object3D): string | null {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (cur.name && activeChar.runtime.joints[cur.name]) return cur.name;
+    cur = cur.parent;
+  }
+  return null;
+}
+
+function resolvePartNodeName(obj: THREE.Object3D): string {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (cur.name && activeChar.runtime.nodes[cur.name]) return cur.name;
+    cur = cur.parent;
+  }
+  return obj.name;
+}
+
+function resolveIntersectionInfo(hit: THREE.Intersection) {
+  if (activeChar.runtime.resolveHitMeta) {
+    return activeChar.runtime.resolveHitMeta(hit);
+  }
+  const mesh = hit.object as THREE.Mesh;
+  return {
+    partName: resolvePartNodeName(mesh),
+    jointId: resolveParentJointId(mesh),
+    materialName: (mesh.material as THREE.Material).name || 'Material',
+  };
+}
+
+function setPointer(ev: PointerEvent) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.set(
+    ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+    -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+  );
+}
+
+let pointerDownPos = { x: 0, y: 0 };
+renderer.domElement.addEventListener('pointerdown', (ev) => {
+  pointerDownPos = { x: ev.clientX, y: ev.clientY };
+});
+
+renderer.domElement.addEventListener('pointermove', (ev) => {
+  if (evalMode) return;
+  setPointer(ev);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(pickableMeshes, false);
+  const firstHit = hits[0];
+  hoveredMesh = (firstHit?.object as THREE.Mesh | undefined) ?? null;
+
+  if (hoveredMesh && firstHit) {
+    document.body.style.cursor = 'pointer';
+    const info = resolveIntersectionInfo(firstHit);
+    hoverTag.textContent = `${info.partName} · ${hoveredMesh.name}`;
+    hoverTag.style.left = `${ev.clientX + 14}px`;
+    hoverTag.style.top = `${ev.clientY + 14}px`;
+    hoverTag.hidden = false;
+  } else {
+    document.body.style.cursor = 'default';
+    hoverTag.hidden = true;
+  }
+});
+
+renderer.domElement.addEventListener('pointerup', (ev) => {
+  if (evalMode) return;
+  const moveDist = Math.hypot(ev.clientX - pointerDownPos.x, ev.clientY - pointerDownPos.y);
+  if (moveDist > 5) return;
+
+  setPointer(ev);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(pickableMeshes, false);
+  const firstHit = hits[0];
+  if (!firstHit) return;
+
+  const hitMesh = firstHit.object as THREE.Mesh;
+  const info = resolveIntersectionInfo(firstHit);
+  selectedInfo.innerHTML = `<strong>Parça:</strong> <code>${info.partName}</code> (mesh: <code>${hitMesh.name}</code>)<br/><strong>Malzeme:</strong> <code>${info.materialName}</code>${info.jointId ? ` · <strong>Eklem:</strong> <code>${info.jointId}</code>` : ''}`;
+  if (info.jointId) selectJoint(info.jointId);
+});
+
+// ==================== STATS & MANIFEST ====================
+const modelStatsEl = document.getElementById('model-stats')!;
+
+function computeStats() {
+  let tris = 0;
+  let meshCount = 0;
+  activeChar.root.traverse((c) => {
+    const m = c as THREE.Mesh;
+    if (m.isMesh && m.geometry !== pivotGeo) {
+      meshCount += 1;
+      const g = m.geometry;
+      tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+    }
+  });
+  return {
+    tris: Math.round(tris),
+    meshCount,
+    nodeCount: Object.keys(activeChar.runtime.nodes).length,
+  };
+}
+
+function updateStatsUI() {
+  const st = computeStats();
+  modelStatsEl.innerHTML = `Üçgen: <strong>${st.tris.toLocaleString('tr-TR')}</strong> · Mesh: <strong>${st.meshCount}</strong> · Bileşen: <strong>${st.nodeCount}</strong> · Eklem: <strong>${Object.keys(activeChar.runtime.joints).length}</strong>`;
+}
+
+function buildPartsManifest() {
+  const st = computeStats();
+  const rootKey = activeChar.id === 'luna' ? 'luna-root' : 'root';
+  const parts = Object.entries(activeChar.runtime.nodes)
+    .filter(([id]) => id !== rootKey)
+    .map(([id, node]) => {
+      let triangles = 0;
+      node.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (
+          m.isMesh &&
+          m.geometry !== pivotGeo &&
+          (c === node || c.userData.explodeWithParent || !activeChar.runtime.nodes[c.name])
+        ) {
+          triangles += m.geometry.index ? m.geometry.index.count / 3 : m.geometry.attributes.position.count / 3;
+        }
+      });
+      return { name: id, kind: 'part', module: id, triangles: Math.round(triangles) };
+    });
+  return {
+    model: activeChar.id === 'luna' ? 'luna-character' : 'scout-explorer-robot',
+    parts,
+    unnamedMeshes: 0,
+    integralMeshes: st.meshCount,
+    triangles: st.tris,
+  };
+}
+
+document.getElementById('export-manifest')!.addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(buildPartsManifest(), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${activeChar.id}-parts-manifest.json`;
+  a.click();
+});
+
+document.getElementById('export-glb')!.addEventListener('click', () => {
+  const exporter = new GLTFExporter();
+  exporter.parse(
+    activeChar.root,
+    (result) => {
+      const blob = new Blob([result as ArrayBuffer], { type: 'model/gltf-binary' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${activeChar.id}-3d.glb`;
+      a.click();
+    },
+    (err) => console.error('GLB export error:', err),
+    { binary: true },
+  );
+});
+
+// ==================== CHARACTER SWITCHER ====================
+function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
+  document.body.dataset.theme = activeChar.id;
+  charTitleEl.textContent = activeChar.label;
+  charButtons.forEach((b) => b.classList.toggle('active', b.dataset.char === activeChar.id));
+
+  // Special toggle
+  optSpecialLabel.textContent = activeChar.specialToggle.label;
+  optSpecial.checked = specialOptionState[activeChar.id];
+  activeChar.runtime.setSpecialOption?.(activeChar.specialToggle.key, optSpecial.checked);
+
+  // Explode
+  const explodePct = opts?.keepExplode ? parseFloat(explodeRange.value) : 0;
+  if (!opts?.keepExplode) {
+    explodeRange.value = '0';
+    explodeVal.textContent = '0%';
+  }
+  activeChar.runtime.setExplodeFactor(explodePct / 100);
+
+  // Joints & Picker
+  pickableMeshes = Object.values(activeChar.runtime.meshes);
+  hoveredMesh = null;
+  hoverTag.hidden = true;
+  selectedInfo.innerHTML =
+    'Model üzerinde herhangi bir parçaya tıkla — otomatik eklem gizmosu ve <code>img2threejs</code> bilgisi açılır.';
+
+  populateJointSelect();
+  if (gizmoEnabled && activeChar.runtime.joints[selectedJointId]) {
+    transformControls.attach(activeChar.runtime.joints[selectedJointId].node);
+    gizmoHelper.visible = true;
+  } else {
+    transformControls.detach();
+    gizmoHelper.visible = false;
+  }
+  syncJointSliders(selectedJointId);
+
+  // Visual toggles & camera
+  applyPivotVisibility(optPivots.checked);
+  applyWireframeState(optWire.checked);
+  studio.setContactShadowLayout(
+    activeChar.contactShadowConfig.positions,
+    activeChar.contactShadowConfig.size,
+  );
+  studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming);
+
+  if (opts?.pose) {
+    manualMode = false;
+    activeClip = opts.pose;
+    activeChar.runtime.applyPosePreset(opts.pose);
+    activeChar.animator.playClip(opts.pose);
+    setActiveAnimButton(opts.pose);
+  } else if (!manualMode) {
+    activeChar.animator.playClip(activeClip);
+    setActiveAnimButton(activeClip);
+  }
+
+  updateStatsUI();
+}
+
+function switchCharacter(id: CharacterId, opts?: { pose?: PosePreset }) {
+  const nextEntry = characters[id];
+  if (nextEntry.id === activeChar.id && scene.children.includes(activeChar.root)) {
+    if (opts?.pose) syncCharacterUI({ pose: opts.pose });
+    return;
+  }
+  transformControls.detach();
+  gizmoHelper.visible = false;
+  scene.remove(activeChar.root);
+  activeChar = nextEntry;
+  scene.add(activeChar.root);
+  syncCharacterUI({ pose: opts?.pose });
+}
+
+charButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const id = btn.dataset.char as CharacterId;
+    switchCharacter(id);
+  });
+});
+
+// Initialize starting character
+syncCharacterUI({ pose: initialPoseParam });
+
+// Expose deterministic inspection API
+(window as unknown as Record<string, unknown>).__SCOUT_ROBOT_API__ = {
+  setCharacter: (id: CharacterId, pose?: PosePreset) => {
+    switchCharacter(id, pose ? { pose } : undefined);
+    renderer.render(scene, camera);
+  },
+  getActiveCharacter: () => activeChar.id,
+  setView: (view: CameraPreset, pose?: PosePreset, charId?: CharacterId) => {
+    if (charId && charId !== activeChar.id) {
+      switchCharacter(charId, pose ? { pose } : undefined);
+    } else if (pose) {
+      manualMode = false;
+      activeClip = pose;
+      activeChar.animator.playClip(pose);
+      activeChar.animator.update(0.016);
+      setActiveAnimButton(pose);
+    }
+    activeView = view;
+    setActiveCamButton(view);
+    studio.applyCameraPreset(view, controls, activeChar.cameraFraming);
+    renderer.render(scene, camera);
+  },
+  exportPartsManifest: buildPartsManifest,
+  getStats: computeStats,
+  getJointNames: () => Object.keys(activeChar.runtime.joints),
+};
+
+// Render loop using THREE.Timer (r186 standard)
+const timer = new THREE.Timer();
+timer.connect(document);
+
+function animate() {
+  timer.update();
+  const delta = timer.getDelta();
+  const elapsed = timer.getElapsed();
+
+  if (!manualMode) {
+    activeChar.animator.update(delta * animSpeed, elapsed);
+  }
+  if (activeChar.id === 'robot') {
+    robotNative.materials.coreEmissive.emissiveIntensity = 0.45 + Math.sin(elapsed * 2.8) * 0.12;
+  }
+
+  controls.update(delta);
+  renderer.render(scene, camera);
+}
+
+renderer.setAnimationLoop(animate);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});

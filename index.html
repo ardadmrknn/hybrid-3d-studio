@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="4 yönlü referans görsellerden prosedürel ve low-poly rigli 3B karakterler üreten, gerçek zamanlı Three.js eklem ve GLB stüdyosu."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2312151b'/%3E%3Cpolygon points='32,10 52,21 52,43 32,54 12,43 12,21' fill='none' stroke='%23ec8024' stroke-width='4' stroke-linejoin='round'/%3E%3Cpolyline points='12,21 32,32 52,21' fill='none' stroke='%23229ec9' stroke-width='3.5' stroke-linejoin='round'/%3E%3Cline x1='32' y1='32' x2='32' y2='54' stroke='%23229ec9' stroke-width='3.5'/%3E%3C/svg%3E"
+    />
+    <title>Hibrit 3B Karakter Stüdyosu — img2threejs + Three.js</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <header class="topbar" id="topbar">
+      <div class="brand">
+        <span class="badge">img2threejs + Three.js</span>
+        <h1 id="char-title">Scout Explorer Robot 3B</h1>
+      </div>
+      <div class="char-switcher" role="group" aria-label="Karakter Seçimi">
+        <button data-char="robot" class="char-btn active">🤖 Scout Robot</button>
+        <button data-char="luna" class="char-btn">🌙 Luna</button>
+      </div>
+      <div class="cam-pills">
+        <button data-cam="front" class="pill">Ön (+Z)</button>
+        <button data-cam="back" class="pill">Arka (-Z)</button>
+        <button data-cam="right" class="pill">Sağ Yan (-X)</button>
+        <button data-cam="left" class="pill">Sol Yan (+X)</button>
+        <button data-cam="hero" class="pill active">3/4 Hero</button>
+      </div>
+      <div class="topbar-actions">
+        <button id="open-about" class="icon-btn about-trigger" title="Sistem Mimarisi &amp; Referanslar">
+          ℹ️ Sistem Hakkında
+        </button>
+        <button id="toggle-panel" class="icon-btn" title="Paneli Gizle / Göster">Panel</button>
+      </div>
+    </header>
+
+    <aside class="panel" id="control-panel">
+      <section class="card">
+        <h2>Animasyon &amp; Referans Pozu</h2>
+        <div class="btn-grid">
+          <button data-anim="a-pose" class="chip active">A-Poz (Ön Ref)</button>
+          <button data-anim="side-neutral" class="chip">Yan Nötr (Yan Ref)</button>
+          <button data-anim="idle" class="chip">Nöbet (Idle)</button>
+          <button data-anim="walk" class="chip">Yürüyüş</button>
+          <button data-anim="wave" class="chip">Selam Ver</button>
+          <button data-anim="hover" class="chip">Hover</button>
+        </div>
+        <div class="row">
+          <label for="anim-speed">Hız <span id="anim-speed-val">1.0×</span></label>
+          <input id="anim-speed" type="range" min="0" max="2.2" step="0.1" value="1.0" />
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Etkileşimli Eklem &amp; Parça Seçimi</h2>
+        <p class="hint" id="selected-info">
+          Model üzerinde herhangi bir parçaya tıkla — otomatik eklem gizmosu ve <code>img2threejs</code> bilgisi açılır.
+        </p>
+        <div class="row">
+          <label for="joint-select">Aktif Eklem</label>
+          <select id="joint-select"></select>
+        </div>
+        <div class="row">
+          <label>X Eğim <span id="jx-val">0°</span></label>
+          <input id="jx" type="range" min="-150" max="150" step="1" value="0" />
+        </div>
+        <div class="row">
+          <label>Y Dönüş <span id="jy-val">0°</span></label>
+          <input id="jy" type="range" min="-150" max="150" step="1" value="0" />
+        </div>
+        <div class="row">
+          <label>Z Açılma <span id="jz-val">0°</span></label>
+          <input id="jz" type="range" min="-150" max="150" step="1" value="0" />
+        </div>
+        <div class="btn-row">
+          <button id="toggle-gizmo" class="chip">Gizmo: Kapalı</button>
+          <button id="reset-pose" class="chip">Pozu Sıfırla</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Patlatılmış Görünüm &amp; Işık</h2>
+        <div class="row">
+          <label for="explode-range">Parça Ayırma <span id="explode-val">0%</span></label>
+          <input id="explode-range" type="range" min="0" max="100" step="1" value="0" />
+        </div>
+        <div class="btn-row">
+          <button data-light="reference" class="chip active">Referans Stüdyo</button>
+          <button data-light="hangar" class="chip">Hangar</button>
+          <button data-light="grazing" class="chip">Kabartma</button>
+        </div>
+        <div class="toggles">
+          <label><input id="opt-special" type="checkbox" checked /> <span id="opt-special-label">Asimetrik Sırt Rayı (-X)</span></label>
+          <label><input id="opt-grid" type="checkbox" /> Zemin Izgarası</label>
+          <label><input id="opt-pivots" type="checkbox" /> Eklem Pivot Noktaları</label>
+          <label><input id="opt-wire" type="checkbox" /> Tel Kafes (Wireframe)</label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Hibrit Çıktı &amp; İstatistik</h2>
+        <div class="stats" id="model-stats">Yükleniyor...</div>
+        <div class="btn-row">
+          <button id="export-glb" class="primary-btn">GLB İndir</button>
+          <button id="export-manifest" class="chip">Manifest JSON</button>
+        </div>
+      </section>
+    </aside>
+
+    <div class="about-modal" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title" hidden>
+      <div class="about-backdrop" id="about-backdrop"></div>
+      <div class="about-dialog">
+        <div class="about-header">
+          <div>
+            <span class="badge">Hibrit 3B Mimari</span>
+            <h2 id="about-title">img2threejs + Three.js Nasıl Çalışır?</h2>
+          </div>
+          <button id="close-about" class="icon-btn" aria-label="Kapat">✕</button>
+        </div>
+
+        <p class="about-lead">
+          Bu stüdyo, 4 yönlü (ön, arka, sağ ve sol) referans görsellerden yola çıkarak harici <code>.glb</code> yüklemeden tamamen tarayıcı içinde prosedürel ve düşük poligonlu rigli Three.js karakterleri üretir.
+        </p>
+
+        <div class="pipeline-grid">
+          <div class="pipe-step">
+            <span class="pipe-num">01</span>
+            <h3>Çok Açılı Analiz</h3>
+            <p>4 yönlü referanslardan vücut oranları, eklem noktaları, simetri ve PBR malzeme paleti çıkarılır.</p>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">02</span>
+            <h3>Prosedürel &amp; SkinnedMesh</h3>
+            <p>Geometri ve dokular (<code>CanvasTexture</code>) kod içinde üretilir; başlangıç yüklemesi ~250 KB seviyesinde kalır.</p>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">03</span>
+            <h3>Canlı Rig &amp; GLB</h3>
+            <p>Parçalara tıklayıp eklemleri sürgü/gizmo ile pozlayabilir, animasyonları test edip <code>.glb</code> indirebilirsiniz.</p>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">04</span>
+            <h3>Görsel Doğrulama</h3>
+            <p>Ön/arka/yan açılardan otomatik yakalanan renderlar referans görsellerle siluet ve detay bazında kıyaslanır.</p>
+          </div>
+        </div>
+
+        <div class="ref-compare">
+          <article class="ref-card">
+            <div class="ref-card-head">
+              <div>
+                <h3>🤖 Scout Explorer Robot 3B</h3>
+                <p>19 etkileşimli eklem · 66.112 üçgen · Asimetrik sırt rayı, parlak vizör ve modüler zırh parçaları</p>
+              </div>
+              <button class="chip ref-jump" data-jump-char="robot">Stüdyoda Aç</button>
+            </div>
+            <img id="ref-img-robot" class="ref-sheet" alt="Scout Explorer Robot 4 yönlü referans görselleri" loading="lazy" />
+          </article>
+
+          <article class="ref-card">
+            <div class="ref-card-head">
+              <div>
+                <h3>🌙 Luna — Stylized Low-Poly 3B</h3>
+                <p>17 kemikli kaynaklı SkinnedMesh · 4.162 üçgen · Prosedürel yüz/saç/çorap dokuları ve esnek saç fiziği</p>
+              </div>
+              <button class="chip ref-jump" data-jump-char="luna">Stüdyoda Aç</button>
+            </div>
+            <img id="ref-img-luna" class="ref-sheet" alt="Luna 4 yönlü referans görselleri" loading="lazy" />
+          </article>
+        </div>
+
+        <div class="about-footer">
+          <span><strong>Kontroller:</strong> Sol tık döndür · Sağ tık kaydır · Tekerlek yakınlaştır · Parçaya tıkla = eklem seç</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hover-tag" id="hover-tag" hidden></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

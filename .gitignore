@@ -1,0 +1,26 @@
+node_modules/
+dist/
+.vite/
+*.local
+.edge-*
+
+# Ara üretim, kalibrasyon ve ham büyük referans dosyaları (sadece kök dizin)
+/.img2threejs/
+/captures/
+/detail-zones/
+/luna-pbr-crops/
+/luna-pbr-evidence/
+/pbr-crops/
+/pbr-evidence/
+
+/robo_*.png
+/luna/
+
+*-sculpt-spec.json
+*assessment*.json
+*coverage*.json
+*admission*.json
+*pbr-*.json
+detail-inventory.json
+parts-manifest.json
+luna-parts-manifest.json
