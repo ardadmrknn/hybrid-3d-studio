@@ -2,7 +2,7 @@
 <html lang="tr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
       content="4 yönlü referans görsellerden prosedürel ve low-poly rigli 3B karakterler üreten, gerçek zamanlı Three.js eklem ve GLB stüdyosu."
@@ -28,21 +28,28 @@
         <button data-char="luna" class="char-btn">🌙 Luna</button>
       </div>
       <div class="cam-pills">
-        <button data-cam="front" class="pill">Ön (+Z)</button>
-        <button data-cam="back" class="pill">Arka (-Z)</button>
-        <button data-cam="right" class="pill">Sağ Yan (-X)</button>
-        <button data-cam="left" class="pill">Sol Yan (+X)</button>
+        <button data-cam="front" class="pill">Ön<span class="cam-axis"> (+Z)</span></button>
+        <button data-cam="back" class="pill">Arka<span class="cam-axis"> (-Z)</span></button>
+        <button data-cam="right" class="pill">Sağ Yan<span class="cam-axis"> (-X)</span></button>
+        <button data-cam="left" class="pill">Sol Yan<span class="cam-axis"> (+X)</span></button>
         <button data-cam="hero" class="pill active">3/4 Hero</button>
       </div>
       <div class="topbar-actions">
         <button id="open-about" class="icon-btn about-trigger" title="Sistem Mimarisi &amp; Referanslar">
-          ℹ️ Sistem Hakkında
+          <span class="btn-icon">ℹ️</span> <span class="about-label">Sistem Hakkında</span>
         </button>
         <button id="toggle-panel" class="icon-btn" title="Paneli Gizle / Göster">Panel</button>
       </div>
     </header>
 
     <aside class="panel" id="control-panel">
+      <div class="panel-mobile-header">
+        <span class="panel-handle" aria-hidden="true"></span>
+        <div class="panel-mobile-bar">
+          <strong>Kontroller &amp; Eklemler</strong>
+          <button id="close-panel-mobile" class="icon-btn" type="button">✕ Kapat</button>
+        </div>
+      </div>
       <section class="card">
         <h2>Animasyon &amp; Referans Pozu</h2>
         <div class="btn-grid">
@@ -181,6 +188,11 @@
           <span><strong>Kontroller:</strong> Sol tık döndür · Sağ tık kaydır · Tekerlek yakınlaştır · Parçaya tıkla = eklem seç</span>
         </div>
       </div>
+    </div>
+
+    <div class="mobile-dock" id="mobile-dock">
+      <button id="mobile-quick-anim" class="chip" type="button">▶ Yürüyüş</button>
+      <button id="mobile-open-panel" class="primary-btn" type="button">🎛️ Kontroller</button>
     </div>
 
     <div class="hover-tag" id="hover-tag" hidden></div>

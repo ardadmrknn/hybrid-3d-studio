@@ -26,6 +26,7 @@ export interface SceneRig {
     preset: CameraPreset,
     controls?: { target: THREE.Vector3; update: () => void },
     framing?: CameraFraming,
+    options?: { targetOffsetY?: number; distScale?: number },
   ) => void;
   setContactShadowLayout: (positions: [number, number, number][], size: [number, number]) => void;
   setGridVisible: (visible: boolean) => void;
@@ -214,21 +215,33 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
     preset: CameraPreset,
     controls?: { target: THREE.Vector3; update: () => void },
     framing: CameraFraming = { targetY: 0.50, dist: 1.86, heroPos: [1.15, 0.72, 1.48] },
+    options?: { targetOffsetY?: number; distScale?: number },
   ) => {
     const { targetY, dist, heroPos } = framing;
-    const target = new THREE.Vector3(0, targetY, 0);
+    const offsetY = options?.targetOffsetY ?? 0;
+    const extraScale = options?.distScale ?? 1;
+    const basePortraitScale =
+      camera.aspect < 0.92 ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1.0, 1.85) : 1.0;
+    const portraitScale = basePortraitScale * extraScale;
+    const effectiveDist = dist * portraitScale;
+    const lookY = targetY + offsetY;
+    const target = new THREE.Vector3(0, lookY, 0);
     if (preset === 'front') {
-      camera.position.set(0, targetY, dist);
+      camera.position.set(0, lookY, effectiveDist);
     } else if (preset === 'back') {
-      camera.position.set(0, targetY, -dist);
+      camera.position.set(0, lookY, -effectiveDist);
     } else if (preset === 'right') {
       // Character/Model's own right side is -X
-      camera.position.set(-dist, targetY, 0);
+      camera.position.set(-effectiveDist, lookY, 0);
     } else if (preset === 'left') {
       // Character/Model's own left side is +X
-      camera.position.set(dist, targetY, 0);
+      camera.position.set(effectiveDist, lookY, 0);
     } else {
-      camera.position.set(heroPos[0], heroPos[1], heroPos[2]);
+      camera.position.set(
+        heroPos[0] * portraitScale,
+        lookY + (heroPos[1] - targetY) * portraitScale,
+        heroPos[2] * portraitScale,
+      );
     }
     camera.lookAt(target);
     camera.updateProjectionMatrix();

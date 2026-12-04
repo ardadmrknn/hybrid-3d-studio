@@ -147,11 +147,13 @@ controls.dampingFactor = 0.06;
 controls.minDistance = 0.55;
 controls.maxDistance = 5.0;
 
+const isMobileViewport = () => window.innerWidth <= 768;
+
 // TransformControls rotation gizmo for direct joint posing
 const transformControls = new TransformControls(camera, renderer.domElement);
 transformControls.setMode('rotate');
 transformControls.setSpace('local');
-transformControls.setSize(0.52);
+transformControls.setSize(isMobileViewport() ? 0.78 : 0.52);
 const gizmoHelper = transformControls.getHelper();
 gizmoHelper.visible = false;
 scene.add(gizmoHelper);
@@ -171,8 +173,38 @@ transformControls.addEventListener('objectChange', () => {
 const charTitleEl = document.getElementById('char-title')!;
 const charButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-char]'));
 const panel = document.getElementById('control-panel')!;
+if (!evalMode && isMobileViewport()) {
+  panel.classList.add('collapsed');
+}
+
+function getCameraMobileFramingOpts(): { targetOffsetY: number; distScale: number } {
+  if (evalMode || !isMobileViewport()) return { targetOffsetY: 0, distScale: 1 };
+  const isOpen = !panel.classList.contains('collapsed');
+  return isOpen ? { targetOffsetY: -0.32, distScale: 1.38 } : { targetOffsetY: 0.04, distScale: 1 };
+}
+
+function setMobilePanelOpen(open: boolean) {
+  const prev = getCameraMobileFramingOpts();
+  panel.classList.toggle('collapsed', !open);
+  const next = getCameraMobileFramingOpts();
+  const deltaY = next.targetOffsetY - prev.targetOffsetY;
+  const ratio = next.distScale / prev.distScale;
+  if (Math.abs(deltaY) > 1e-4 || Math.abs(ratio - 1) > 1e-4) {
+    const camOffset = camera.position.clone().sub(controls.target).multiplyScalar(ratio);
+    controls.target.y += deltaY;
+    camera.position.copy(controls.target).add(camOffset);
+    controls.update();
+  }
+}
+
 document.getElementById('toggle-panel')!.addEventListener('click', () => {
-  panel.classList.toggle('collapsed');
+  setMobilePanelOpen(panel.classList.contains('collapsed'));
+});
+document.getElementById('mobile-open-panel')!.addEventListener('click', () => {
+  setMobilePanelOpen(true);
+});
+document.getElementById('close-panel-mobile')!.addEventListener('click', () => {
+  setMobilePanelOpen(false);
 });
 
 // ==================== ABOUT / SHOWCASE MODAL ====================
@@ -222,14 +254,21 @@ camButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     const cam = btn.dataset.cam as CameraPreset;
     activeView = cam;
-    studio.applyCameraPreset(cam, controls, activeChar.cameraFraming);
+    studio.applyCameraPreset(cam, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
     setActiveCamButton(cam);
   });
 });
 
+const mobileQuickAnimBtn = document.getElementById('mobile-quick-anim') as HTMLButtonElement;
 const animButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anim]'));
+const syncMobileQuickAnim = () => {
+  const isWalking = !manualMode && activeClip === 'walk';
+  mobileQuickAnimBtn.textContent = isWalking ? '⏹ A-Poz' : '▶ Yürüyüş';
+  mobileQuickAnimBtn.classList.toggle('active', isWalking);
+};
 const setActiveAnimButton = (id: string) => {
   animButtons.forEach((b) => b.classList.toggle('active', b.dataset.anim === id));
+  syncMobileQuickAnim();
 };
 setActiveAnimButton(initialPoseParam);
 animButtons.forEach((btn) => {
@@ -241,6 +280,14 @@ animButtons.forEach((btn) => {
     setActiveAnimButton(id);
     if (selectedJointId) syncJointSliders(selectedJointId);
   });
+});
+mobileQuickAnimBtn.addEventListener('click', () => {
+  const nextId: AnimationClipId = !manualMode && activeClip === 'walk' ? 'a-pose' : 'walk';
+  activeClip = nextId;
+  manualMode = false;
+  activeChar.animator.playClip(nextId);
+  setActiveAnimButton(nextId);
+  if (selectedJointId) syncJointSliders(selectedJointId);
 });
 
 const speedInput = document.getElementById('anim-speed') as HTMLInputElement;
@@ -469,7 +516,7 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
 });
 
 renderer.domElement.addEventListener('pointermove', (ev) => {
-  if (evalMode) return;
+  if (evalMode || ev.pointerType === 'touch') return;
   setPointer(ev);
   raycaster.setFromCamera(pointer, camera);
   const hits = raycaster.intersectObjects(pickableMeshes, false);
@@ -627,7 +674,7 @@ function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
     activeChar.contactShadowConfig.positions,
     activeChar.contactShadowConfig.size,
   );
-  studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming);
+  studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
 
   if (opts?.pose) {
     manualMode = false;
@@ -716,8 +763,21 @@ function animate() {
 
 renderer.setAnimationLoop(animate);
 
+let lastPortraitMode = camera.aspect < 0.92;
+let lastMobileMode = isMobileViewport();
+
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const mobileNow = isMobileViewport();
+  camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  transformControls.setSize(mobileNow ? 0.78 : 0.52);
+
+  const portraitNow = camera.aspect < 0.92;
+  if (mobileNow !== lastMobileMode || portraitNow !== lastPortraitMode) {
+    lastMobileMode = mobileNow;
+    lastPortraitMode = portraitNow;
+    studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
+  }
 });
