@@ -146,18 +146,18 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
   const applyLightingPreset = (preset: LightingPreset) => {
     if (preset === 'reference') {
       scene.background = new THREE.Color(0xc6c4c6);
-      scene.environmentIntensity = 0.78;
-      renderer.toneMappingExposure = 1.04;
+      scene.environmentIntensity = 0.92;
+      renderer.toneMappingExposure = 1.05;
       hemiLight.color.setHex(0xf8f9fc);
       hemiLight.groundColor.setHex(0xc4c8d0);
-      hemiLight.intensity = 1.05;
+      hemiLight.intensity = 0.86;
       keyLight.color.setHex(0xffffff);
-      keyLight.intensity = 2.15;
+      keyLight.intensity = 2.35;
       keyLight.position.set(-2.4, 4.2, 3.6);
-      fillLight.intensity = 0.90;
-      rimLight.color.setHex(0xf6f8ff);
-      rimLight.intensity = 1.55;
-      rimLight.position.set(0.4, 2.2, -3.4);
+      fillLight.intensity = 0.72;
+      rimLight.color.setHex(0xecf4ff);
+      rimLight.intensity = 2.15;
+      rimLight.position.set(0.4, 2.3, -3.4);
       contactBlob.visible = true;
     } else if (preset === 'hangar') {
       scene.background = new THREE.Color(0x11151d);
