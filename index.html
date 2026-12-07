@@ -28,6 +28,7 @@
         <button data-char="luna" class="char-btn">🌙 Luna</button>
         <button data-char="quadrix" class="char-btn">🧩 Parçalar</button>
         <button data-char="quadrix-board" class="char-btn">🎮 Tahta</button>
+        <button data-char="corvette" class="char-btn">🏎️ Corvette</button>
       </div>
       <div class="cam-pills">
         <button data-cam="front" class="pill">Ön<span class="cam-axis"> (+Z)</span></button>
@@ -60,6 +61,18 @@
           <span class="tetris-stat">Seviye <strong id="tetris-level">1</strong></span>
           <span class="tetris-stat">Satır <strong id="tetris-lines">0</strong></span>
           <span class="tetris-status" id="tetris-status">Hazır</span>
+        </div>
+      </div>
+      <div class="corvette-hud" id="corvette-hud" role="group" aria-label="Corvette Etkileşim Kontrolleri" hidden>
+        <div class="corvette-bar">
+          <button data-cact="doorL" class="cact-btn" type="button">Sol Kapı</button>
+          <button data-cact="doorR" class="cact-btn" type="button">Sağ Kapı</button>
+          <button data-cact="hood" class="cact-btn" type="button">Ön Kaput</button>
+          <button data-cact="rearHatch" class="cact-btn" type="button">Arka Kapak</button>
+          <button data-cact="roof" class="cact-btn" type="button">Tavan: Açık</button>
+          <button data-cact="lights" class="cact-btn active" type="button">Farlar</button>
+          <button data-cact="steer" class="cact-btn" type="button">Direksiyon: 0°</button>
+          <button data-cact="all" class="cact-btn cact-accent" type="button">Hepsini Aç</button>
         </div>
       </div>
     </header>
@@ -214,6 +227,17 @@
               <button class="chip ref-jump" data-jump-char="quadrix">Stüdyoda Aç</button>
             </div>
             <img id="ref-img-quadrix" class="ref-sheet" alt="Quadrix T, J, L, O, I 5 parça referans görselleri" loading="lazy" />
+          </article>
+
+          <article class="ref-card">
+            <div class="ref-card-head">
+              <div>
+                <h3>🏎️ 2024 Chevrolet Corvette E-Ray (Riptide Blue)</h3>
+                <p>Etkileşimli C8 Widebody HTC · Açılır sol/sağ kapılar, ön kaput (frunk), LT2 V8 arka kapak, motorlu tavan, farlar ve direksiyon</p>
+              </div>
+              <button class="chip ref-jump" data-jump-char="corvette">Stüdyoda Aç</button>
+            </div>
+            <img id="ref-img-corvette" class="ref-sheet" alt="2024 Chevrolet Corvette E-Ray 4 yönlü referans görselleri" loading="lazy" />
           </article>
         </div>
 

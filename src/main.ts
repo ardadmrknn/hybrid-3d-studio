@@ -10,6 +10,11 @@ import { createScoutRobotAnimator } from './robot/animations.ts';
 import { createLowPolyLunaModel } from './luna/buildLowPolyLuna.ts';
 import { createQuadrixPiecesModel } from './quadrix/buildQuadrixPieces.ts';
 import { createQuadrixBoardModel } from './quadrix/buildQuadrixBoard.ts';
+import {
+  createCorvetteERayModel,
+  type CorvetteInteractiveState,
+  type CorvettePartToggle,
+} from './corvette/buildCorvetteERay.ts';
 import type { QuadrixFilterId } from './quadrix/materials.ts';
 import type { TetrisSnapshot } from './quadrix/tetrisEngine.ts';
 import { createStudioScene, type CameraPreset, type LightingPreset } from './robot/sceneSetup.ts';
@@ -35,7 +40,9 @@ const initialCharParam: CharacterId =
       ? 'quadrix'
       : rawCharParam === 'quadrix-board'
         ? 'quadrix-board'
-        : 'robot';
+        : rawCharParam === 'corvette'
+          ? 'corvette'
+          : 'robot';
 const rawPieceParam = params.get('piece');
 const validQuadrixFilters: readonly QuadrixFilterId[] = ['all', 't', 'j', 'l', 'o', 'i'];
 const initialQuadrixPiece: QuadrixFilterId = validQuadrixFilters.includes(rawPieceParam as QuadrixFilterId)
@@ -207,11 +214,39 @@ const quadrixBoardEntry: CharacterEntry = {
 };
 attachPivotMarkers(quadrixBoardEntry);
 
+const corvetteBuilt = createCorvetteERayModel({
+  initialPose: initialPoseParam,
+});
+
+const corvetteEntry: CharacterEntry = {
+  id: 'corvette',
+  label: '2024 Chevrolet Corvette E-Ray (Riptide Blue)',
+  badge: 'Corvette E-Ray C8 HTC 3B',
+  root: corvetteBuilt.root,
+  runtime: corvetteBuilt.runtime,
+  animator: corvetteBuilt.animator,
+  cameraFraming: { targetY: 0.32, dist: 2.95, heroPos: [1.80, 1.16, 1.98] },
+  contactShadowConfig: {
+    positions: [
+      [0, 0.001, 0.34],
+      [0, 0.001, -0.34],
+    ],
+    size: [0.95, 1.05],
+  },
+  specialToggle: {
+    key: 'corvette-lights',
+    label: 'LED Farlar & Stoplar',
+    defaultChecked: true,
+  },
+};
+attachPivotMarkers(corvetteEntry);
+
 const characters: Record<CharacterId, CharacterEntry> = {
   robot: robotEntry,
   luna: lunaEntry,
   quadrix: quadrixEntry,
   'quadrix-board': quadrixBoardEntry,
+  corvette: corvetteEntry,
 };
 
 const specialOptionState: Record<CharacterId, boolean> = {
@@ -219,6 +254,7 @@ const specialOptionState: Record<CharacterId, boolean> = {
   luna: true,
   quadrix: true,
   'quadrix-board': true,
+  corvette: true,
 };
 
 let activeChar: CharacterEntry = characters[initialCharParam];
@@ -231,7 +267,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.minDistance = 0.55;
-controls.maxDistance = 7.5;
+controls.maxDistance = 12.0;
 
 const isMobileViewport = () => window.innerWidth <= 768;
 
@@ -269,6 +305,8 @@ const tetrisLevelEl = document.getElementById('tetris-level')!;
 const tetrisLinesEl = document.getElementById('tetris-lines')!;
 const tetrisStatusEl = document.getElementById('tetris-status')!;
 const tpadButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-tact]'));
+const corvetteHud = document.getElementById('corvette-hud')!;
+const corvetteActionBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-cact]'));
 let activeQuadrixPiece: QuadrixFilterId = initialQuadrixPiece;
 const panel = document.getElementById('control-panel')!;
 if (!evalMode && isMobileViewport()) {
@@ -280,6 +318,9 @@ function getCameraMobileFramingOpts(): { targetOffsetY: number; distScale: numbe
   const isOpen = !panel.classList.contains('collapsed');
   if (activeChar.id === 'quadrix-board') {
     return isOpen ? { targetOffsetY: -0.34, distScale: 0.96 } : { targetOffsetY: 0.02, distScale: 0.64 };
+  }
+  if (activeChar.id === 'corvette') {
+    return isOpen ? { targetOffsetY: -0.26, distScale: 1.75 } : { targetOffsetY: 0.05, distScale: 1.62 };
   }
   return isOpen ? { targetOffsetY: -0.32, distScale: 1.38 } : { targetOffsetY: 0.04, distScale: 1 };
 }
@@ -313,6 +354,7 @@ const aboutModal = document.getElementById('about-modal')!;
 const refImgRobot = document.getElementById('ref-img-robot') as HTMLImageElement;
 const refImgLuna = document.getElementById('ref-img-luna') as HTMLImageElement;
 const refImgQuadrix = document.getElementById('ref-img-quadrix') as HTMLImageElement;
+const refImgCorvette = document.getElementById('ref-img-corvette') as HTMLImageElement;
 let refsLoaded = false;
 
 function openAboutModal() {
@@ -327,6 +369,7 @@ function openAboutModal() {
     refImgRobot.src = `${baseUrl}refs/robot-views.webp`;
     refImgLuna.src = `${baseUrl}refs/luna-views.webp`;
     refImgQuadrix.src = `${baseUrl}refs/quadrix-views.webp`;
+    refImgCorvette.src = `${baseUrl}refs/corvette-views.webp`;
     refsLoaded = true;
   }
   aboutModal.hidden = false;
@@ -435,7 +478,9 @@ function populateJointSelect() {
           : `quadrix-piece-${activeQuadrixPiece}`
         : activeChar.id === 'quadrix-board'
           ? 'quadrix-board-cabinet'
-          : 'helmet';
+          : activeChar.id === 'corvette'
+            ? 'corvette-door-l'
+            : 'helmet';
   selectedJointId = jointList.some((j) => j.id === preferred) ? preferred : (jointList[0]?.id ?? '');
   jointSelect.value = selectedJointId;
 }
@@ -664,6 +709,7 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   if (!firstHit) return;
 
   const hitMesh = firstHit.object as THREE.Mesh;
+  activeChar.runtime.handleClickHit?.(firstHit);
   const info = resolveIntersectionInfo(firstHit);
   selectedInfo.innerHTML = `<strong>Parça:</strong> <code>${info.partName}</code> (mesh: <code>${hitMesh.name}</code>)<br/><strong>Malzeme:</strong> <code>${info.materialName}</code>${info.jointId ? ` · <strong>Eklem:</strong> <code>${info.jointId}</code>` : ''}`;
   if (info.jointId) selectJoint(info.jointId);
@@ -719,7 +765,9 @@ function buildPartsManifest() {
         ? 'quadrix-root'
         : activeChar.id === 'quadrix-board'
           ? 'quadrix-board-root'
-          : 'root';
+          : activeChar.id === 'corvette'
+            ? 'corvette-root'
+            : 'root';
   const parts = Object.entries(activeChar.runtime.nodes)
     .filter(([id, node]) => id !== rootKey && isObjectChainVisible(node))
     .map(([id, node]) => {
@@ -746,7 +794,9 @@ function buildPartsManifest() {
             : `quadrix-piece-${activeQuadrixPiece}`
           : activeChar.id === 'quadrix-board'
             ? 'quadrix-playable-board'
-            : 'scout-explorer-robot',
+            : activeChar.id === 'corvette'
+              ? 'corvette-eray-2024'
+              : 'scout-explorer-robot',
     parts,
     unnamedMeshes: 0,
     integralMeshes: st.meshCount,
@@ -813,12 +863,57 @@ function syncTetrisHudFromSnapshot(snap: TetrisSnapshot) {
 
 quadrixBoardBuilt.setOnStateChange(syncTetrisHudFromSnapshot);
 
+function syncCorvetteHudFromState(st: CorvetteInteractiveState) {
+  const allOpen = st.doorL && st.doorR && st.hood && st.rearHatch;
+  corvetteActionBtns.forEach((btn) => {
+    const act = btn.dataset.cact;
+    if (act === 'doorL') btn.classList.toggle('active', st.doorL);
+    else if (act === 'doorR') btn.classList.toggle('active', st.doorR);
+    else if (act === 'hood') btn.classList.toggle('active', st.hood);
+    else if (act === 'rearHatch') btn.classList.toggle('active', st.rearHatch);
+    else if (act === 'roof') {
+      btn.classList.toggle('active', st.roofClosed);
+      btn.textContent = st.roofClosed ? 'Tavan: Kapalı' : 'Tavan: Açık';
+    } else if (act === 'lights') {
+      btn.classList.toggle('active', st.lightsOn);
+    } else if (act === 'steer') {
+      btn.classList.toggle('active', st.steerDeg !== 0);
+      btn.textContent = `Direksiyon: ${st.steerDeg}°`;
+    } else if (act === 'all') {
+      btn.textContent = allOpen ? 'Hepsini Kapat' : 'Hepsini Aç';
+    }
+  });
+}
+
+corvetteBuilt.setOnStateChange(syncCorvetteHudFromState);
+
+const steerCycle = [0, 24, -24];
+corvetteActionBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const act = btn.dataset.cact;
+    if (!act) return;
+    if (act === 'all') {
+      const st = corvetteBuilt.getInteractiveState();
+      const allOpen = st.doorL && st.doorR && st.hood && st.rearHatch;
+      corvetteBuilt.setAllOpen(!allOpen);
+    } else if (act === 'steer') {
+      const cur = corvetteBuilt.getInteractiveState().steerDeg;
+      const idx = steerCycle.indexOf(cur);
+      corvetteBuilt.setSteerDeg(steerCycle[(idx + 1) % steerCycle.length]);
+    } else {
+      corvetteBuilt.togglePart(act as CorvettePartToggle);
+    }
+  });
+});
+
 function syncQuadrixSubbarUI() {
   const isQuadrix = activeChar.id === 'quadrix';
   const isBoard = activeChar.id === 'quadrix-board';
+  const isCorvette = activeChar.id === 'corvette';
   quadrixSubbar.hidden = !isQuadrix;
   tetrisHud.hidden = !isBoard;
   tetrisTouchPad.hidden = !isBoard;
+  corvetteHud.hidden = !isCorvette;
   qpieceButtons.forEach((b) => b.classList.toggle('active', b.dataset.qpiece === activeQuadrixPiece));
   if (isQuadrix) {
     charTitleEl.textContent =
@@ -1095,6 +1190,24 @@ syncCharacterUI({ pose: initialPoseParam });
       quadrixBoardBuilt.syncVisuals(true);
     },
     getState: () => quadrixBoardBuilt.engine.getSnapshot(),
+  },
+  corvette: {
+    toggle: (part: CorvettePartToggle) => {
+      corvetteBuilt.togglePart(part);
+      for (let i = 0; i < 40; i++) corvetteBuilt.animator.update(0.05, i * 0.05);
+      renderer.render(scene, camera);
+    },
+    setAllOpen: (open: boolean) => {
+      corvetteBuilt.setAllOpen(open);
+      for (let i = 0; i < 40; i++) corvetteBuilt.animator.update(0.05, i * 0.05);
+      renderer.render(scene, camera);
+    },
+    setSteerDeg: (deg: number) => {
+      corvetteBuilt.setSteerDeg(deg);
+      for (let i = 0; i < 40; i++) corvetteBuilt.animator.update(0.05, i * 0.05);
+      renderer.render(scene, camera);
+    },
+    getState: () => corvetteBuilt.getInteractiveState(),
   },
 };
 

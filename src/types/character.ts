@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 
-export type CharacterId = 'robot' | 'luna' | 'quadrix' | 'quadrix-board';
+export type CharacterId = 'robot' | 'luna' | 'quadrix' | 'quadrix-board' | 'corvette';
 export type AnimationClipId = 'a-pose' | 'side-neutral' | 'idle' | 'walk' | 'wave' | 'hover';
 export type PosePreset = 'a-pose' | 'side-neutral';
 export type CameraPreset = 'front' | 'back' | 'right' | 'left' | 'hero';
@@ -33,6 +33,7 @@ export interface CharacterRuntime {
   setExplodeFactor: (factor: number) => void;
   setSpecialOption?: (key: string, value: boolean) => void;
   resolveHitMeta?: (hit: THREE.Intersection) => HitSelectionMeta;
+  handleClickHit?: (hit: THREE.Intersection) => void;
   dispose: () => void;
 }
 

@@ -11,6 +11,7 @@
   - **🌙 Luna — Stylized Low-Poly 3B:** Kaynaklı düşük poligon ağ + `17` kemikli `SkinnedMesh` iskelet, prosedürel göz/saç/çorap `CanvasTexture` dokuları ve esnek saç fiziği (`13.524` üçgen).
   - **🧩 Quadrix — 5 Tetromino Parçası (`T`, `J`, `L`, `O`, `I`):** Yerleşik referanslarla **Quadrix Lit Tech Glass** stilinde üretilen keskin 45° pahlı 5 oyun parçası (`7.404` toplam üçgen · parça başına `1.476–1.500` üçgen · tekil veya set halinde `.glb` dışa aktarma).
   - **🎮 Quadrix 3B — Oynanabilir 10×20 Tahta:** Quadrix Classic (`#00FFDD` neon çerçeve, `#2a4e80` ızgara, 3B `HOLD` + `3-NEXT` kanatları) estetiğinde tam SRS duvar dönüşlü, gölge parçalı, klavye + dokunmatik kontrollü (`Başlat / Duraklat / Yeniden Başlat`) gerçek zamanlı 3B Tetris tahtası.
+  - **🏎️ 2024 Chevrolet Corvette E-Ray (Riptide Blue):** 8 gerçek fotoğraftan modellenen C8 widebody HTC; doğrudan tıklanabilir ve HUD'dan kontrol edilebilir sol/sağ kapılar, ön kaput (`frunk`), LT2 V8 arka motor kapağı, açılır sert tavan (HTC), LED far/stop, direksiyon açısı ve `5-split-star` jantlar.
 - **Mobil & `9:16` Dikey Ekran Uyumlu Arayüz:** Dikey ekran oranına göre otomatik kamera kadrajı, açılabilir alt kontrol çekmecesi, alt hızlı erişim çubuğu ve dokunmatik `OrbitControls` / `TransformControls` desteği.
 - **Gerçek Zamanlı Rig & Pozlama:** `Raycaster` ile parça seçimi, yerel eksenli eklem döndürme gizmosu, 3 eksenli eklem sürgüleri ve patlatılmış görünüm (explode).
 - **6 Animasyon & Stüdyo Işıklandırma:** A-Poz, Yan Nötr, Idle, Yürüyüş, Selam Ver, Hover + Referans Stüdyo / Hangar / Kabartma ışık önayarları.
@@ -27,6 +28,9 @@
 
 ### Quadrix — 5 Tetromino Parçası (T, J, L, O, I)
 ![Quadrix 5 Parça Referans Görselleri](public/refs/quadrix-views.webp)
+
+### 2024 Chevrolet Corvette E-Ray (Riptide Blue)
+![2024 Chevrolet Corvette E-Ray 4 Yönlü Referans Görselleri](public/refs/corvette-views.webp)
 
 ## Yerel Geliştirme
 
