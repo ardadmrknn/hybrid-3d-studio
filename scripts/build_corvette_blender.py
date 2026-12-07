@@ -244,9 +244,9 @@ def create_materials():
         ),
         "tension_blue": make_pbr_mat(
             "corvette-tension-blue-leather",
-            (0.045, 0.45, 0.95, 1.0),
-            metallic=0.04,
-            roughness=0.52,
+            (0.020, 0.16, 0.54, 1.0),
+            metallic=0.05,
+            roughness=0.46,
         ),
         "interior": make_pbr_mat(
             "corvette-interior-charcoal",
@@ -1275,6 +1275,8 @@ def build_corvette():
     extract_panel_by_id(master_obj, master_bvh, "corvette-hood-skin", PANEL_HOOD, None, [mats["paint"]], hood_pivot, pivot_loc=(0.0, -0.80, 0.76), solidify=0.012)
     extract_panel_liner_by_id(master_obj, "corvette-hood-liner", PANEL_HOOD, None, mats["interior"], hood_pivot, pivot_loc=(0.0, -0.80, 0.76), normal_offset=-0.018, offset=(0.0, 0.0, -0.004), shrink=0.075, solidify=0.005, flip_normals=True)
     make_box("corvette-hood-latch", (0.07, 0.030, 0.020), mats["engine_alloy"], hood_pivot, (0.0, -1.04, -0.28), bevel=0.004)
+    for hs_s in (1, -1):
+        make_box(f"corvette-hood-strut-{hs_s}", (0.014, 0.34, 0.014), mats["carbon"], hood_pivot, (hs_s * 0.44, -0.18, -0.06), rot=(-0.38, 0, 0), bevel=0.003)
 
     door_l_pivot = new_empty("corvette-door-l", chassis, (0.915, -0.64, 0.48))
     extract_panel_by_id(master_obj, master_bvh, "corvette-door-skin-l", PANEL_DOOR, lambda c: c.x >= 0.0, [mats["paint"]], door_l_pivot, pivot_loc=(0.915, -0.64, 0.48), solidify=0.012)
@@ -1287,6 +1289,8 @@ def build_corvette():
     rear_pivot = new_empty("corvette-rear-hatch", chassis, (0.0, 2.02, 0.892))
     extract_panel_by_id(master_obj, master_bvh, "corvette-rear-deck-skin", PANEL_REAR_HATCH, None, [mats["paint"]], rear_pivot, pivot_loc=(0.0, 2.02, 0.892), solidify=0.012)
     extract_panel_liner_by_id(master_obj, "corvette-rear-deck-liner", PANEL_REAR_HATCH, None, mats["interior"], rear_pivot, pivot_loc=(0.0, 2.02, 0.892), normal_offset=-0.018, offset=(0.0, 0.0, -0.004), shrink=0.070, solidify=0.005, flip_normals=True)
+    for rs_s in (1, -1):
+        make_box(f"corvette-hatch-strut-{rs_s}", (0.015, 0.36, 0.015), mats["carbon"], rear_pivot, (rs_s * 0.31, -0.22, -0.03), rot=(-0.22, 0, 0), bevel=0.003)
 
     deps_body = bpy.context.evaluated_depsgraph_get()
     bvh_body = BVHTree.FromObject(body_obj, deps_body)
@@ -1407,8 +1411,8 @@ def build_corvette():
     for side in (1, -1):
         build_flush_bvh_headlight(side, master_bvh, mats, chassis)
 
-    # ==================== 4. COCKPIT TUB, WRAP-AROUND DASH, OCTAGONAL WHEEL, SEATS & SEALED DOORS ====================
-    make_box("corvette-cabin-floor", (1.52, 1.24, 0.04), mats["matte_dark"], chassis, (0.0, -0.16, 0.19), bevel=0.01)
+    # ==================== 4. COCKPIT TUB, WRAP-AROUND DASH, OCTAGONAL WHEEL, SCULPTED SEATS & DOORS ====================
+    make_box("corvette-cabin-floor", (1.48, 1.24, 0.04), mats["matte_dark"], chassis, (0.0, -0.16, 0.19), bevel=0.01)
     make_box("corvette-cabin-bulkhead", (1.66, 0.10, 0.64), mats["interior"], chassis, (0.0, 0.44, 0.50), bevel=0.015)
     make_box("corvette-cabin-rear-glass", (0.58, 0.020, 0.20), mats["glass"], chassis, (0.0, 0.44, 0.88), rot=(0.10, 0, 0), bevel=0.004)
     make_box("corvette-wiper-cowl-tray", (1.36, 0.22, 0.06), mats["interior"], chassis, (0.0, -0.74, 0.705), rot=(-0.06, 0, 0), bevel=0.008)
@@ -1457,35 +1461,46 @@ def build_corvette():
     finalize_bmesh_object("corvette-steer-rim", bm_st, mats["interior"], parent=steer_col, smooth=True)
     make_box("corvette-steer-stripe", (0.026, 0.038, 0.038), mats["tension_blue"], steer_col, (0, 0, r_major_z), bevel=0.003)
 
-    # Smooth contoured reclined C8 GT2 Seats + sealed dash endcaps, recessed sills & quarter jamb walls!
+    # Sculpted hour-glass GT2 sport bucket seats + inboard sills & rear quarter jamb walls!
     for side in (1, -1):
         tag = "l" if side > 0 else "r"
         sx = side * 0.35
-        make_box(f"corvette-seat-base-{tag}", (0.40, 0.46, 0.11), mats["tension_blue"], chassis, (sx, -0.02, 0.28), rot=(0.12, 0, 0), bevel=0.036)
-        make_box(f"corvette-seat-cushion-{tag}", (0.24, 0.40, 0.05), mats["interior"], chassis, (sx, -0.01, 0.32), rot=(0.12, 0, 0), bevel=0.018)
-        make_box(f"corvette-seat-back-{tag}", (0.37, 0.11, 0.52), mats["tension_blue"], chassis, (sx, 0.25, 0.56), rot=(-0.26, 0, 0), bevel=0.036)
-        make_box(f"corvette-seat-insert-{tag}", (0.20, 0.12, 0.40), mats["interior"], chassis, (sx, 0.23, 0.55), rot=(-0.26, 0, 0), bevel=0.018)
-        for bx_s in (1, -1):
-            make_box(f"corvette-seat-bolster-{tag}-{bx_s}", (0.075, 0.13, 0.42), mats["tension_blue"], chassis, (sx + bx_s * 0.155, 0.22, 0.54), rot=(-0.26, 0, 0), bevel=0.028)
-        make_box(f"corvette-seat-headrest-{tag}", (0.18, 0.08, 0.15), mats["tension_blue"], chassis, (sx, 0.33, 0.85), rot=(-0.22, 0, 0), bevel=0.032)
-        # Inboard recessed sill kickplate + dash endcap + full rear-quarter jamb sealing hollow cabin corner!
-        make_box(f"corvette-sill-step-{tag}", (0.10, 1.06, 0.045), mats["carbon"], chassis, (side * 0.76, -0.20, 0.205), bevel=0.010)
+        # Sculpted bucket backrest tapering smoothly toward shoulders (Subsurf=1)
+        bm_sb = bmesh.new()
+        sb_rings = [
+            ((-0.195, -0.04, 0.00), (0.195, -0.04, 0.00), (0.175, 0.07, 0.00), (-0.175, 0.07, 0.00)),
+            ((-0.175, -0.05, 0.22), (0.175, -0.05, 0.22), (0.155, 0.06, 0.22), (-0.155, 0.06, 0.22)),
+            ((-0.185, -0.04, 0.42), (0.185, -0.04, 0.42), (0.155, 0.06, 0.42), (-0.155, 0.06, 0.42)),
+            ((-0.135, -0.03, 0.56), (0.135, -0.03, 0.56), (0.115, 0.05, 0.56), (-0.115, 0.05, 0.56)),
+        ]
+        vr_sb = [[bm_sb.verts.new(p) for p in r] for r in sb_rings]
+        for k in range(len(vr_sb) - 1):
+            r0, r1 = vr_sb[k], vr_sb[k + 1]
+            for j in range(4):
+                j2 = (j + 1) % 4
+                bm_sb.faces.new((r0[j], r0[j2], r1[j2], r1[j]))
+        bm_sb.faces.new(reversed(vr_sb[0]))
+        bm_sb.faces.new(vr_sb[-1])
+        finalize_bmesh_object(f"corvette-seat-back-{tag}", bm_sb, mats["tension_blue"], chassis, loc=(sx, 0.21, 0.30), rot=(-0.27, 0, 0), subsurf_levels=1, bevel_width=0.016)
+        make_box(f"corvette-seat-base-{tag}", (0.39, 0.45, 0.10), mats["tension_blue"], chassis, (sx, -0.02, 0.27), rot=(0.12, 0, 0), bevel=0.038)
+        make_box(f"corvette-seat-cushion-{tag}", (0.22, 0.38, 0.055), mats["interior"], chassis, (sx, -0.01, 0.31), rot=(0.12, 0, 0), bevel=0.020)
+        make_box(f"corvette-seat-insert-{tag}", (0.18, 0.08, 0.36), mats["interior"], chassis, (sx, 0.22, 0.54), rot=(-0.27, 0, 0), bevel=0.018)
+        make_box(f"corvette-seat-headrest-{tag}", (0.16, 0.075, 0.14), mats["tension_blue"], chassis, (sx, 0.34, 0.85), rot=(-0.22, 0, 0), bevel=0.032)
+        make_box(f"corvette-seat-harness-trim-{tag}", (0.11, 0.082, 0.055), mats["carbon"], chassis, (sx, 0.31, 0.77), rot=(-0.22, 0, 0), bevel=0.010)
+        make_box(f"corvette-sill-step-{tag}", (0.09, 1.04, 0.040), mats["carbon"], chassis, (side * 0.74, -0.20, 0.195), bevel=0.010)
         make_box(f"corvette-dash-endcap-{tag}", (0.14, 0.24, 0.34), mats["interior"], chassis, (side * 0.71, -0.58, 0.50), bevel=0.016)
         make_box(f"corvette-b-pillar-jamb-{tag}", (0.16, 0.18, 0.58), mats["interior"], chassis, (side * 0.74, 0.35, 0.48), bevel=0.014)
 
-    ws_grid = []
-    for iu in range(9):
-        u = iu / 8.0
-        row = []
-        for iv in range(5):
-            v = iv / 4.0
-            half_w = 0.72 - v * 0.20
-            x = u * half_w
-            y = -0.82 + v * 0.80 + (u ** 2) * 0.13
-            z = 0.722 + v * 0.432 - (u ** 2) * 0.008
-            row.append((x, y, z))
-        ws_grid.append(row)
-    ws_shell = make_mirrored_shell("corvette-windshield", ws_grid, mats["glass"], chassis, subsurf=1, solidify=0.0)
+    # Unified C8 Windshield + slim A-Pillars + Header locking flush to Roof!
+    def eval_ws(u: float, v: float):
+        half_w = 0.72 - v * 0.20
+        x = u * half_w
+        y = (-0.82 + (u ** 2) * 0.12) * (1.0 - v) + (-0.02 + (u ** 2) * 0.11) * v
+        z = (0.722 - (u ** 2) * 0.006) * (1.0 - v) + (1.150 - (u ** 2) * 0.012) * v
+        return (x, y, z)
+
+    ws_grid = [[eval_ws(iu / 8.0, iv / 4.0) for iv in range(5)] for iu in range(9)]
+    ws_shell = make_mirrored_shell("corvette-windshield", ws_grid, mats["glass"], chassis, subsurf=1, solidify=0.004)
     ws_shell.visible_shadow = False
     make_box("corvette-interior-mirror", (0.19, 0.036, 0.042), mats["matte_dark"], chassis, (0.0, -0.15, 1.080), rot=(-0.10, 0, 0), bevel=0.008)
     make_box("corvette-interior-mirror-stalk", (0.024, 0.075, 0.024), mats["matte_dark"], chassis, (0.0, -0.07, 1.115), rot=(0.68, 0, 0), bevel=0.005)
@@ -1493,25 +1508,21 @@ def build_corvette():
     hdr_grid = []
     for iu in range(9):
         u = iu / 8.0
-        x = u * (0.72 - 0.20)
-        y_top = -0.82 + 0.80 + (u ** 2) * 0.13
-        z_top = 0.722 + 0.432 - (u ** 2) * 0.008
-        hdr_grid.append([(x, y_top - 0.032, z_top - 0.006), (x, y_top + 0.034, z_top + 0.008)])
-    make_mirrored_shell("corvette-windshield-header", hdr_grid, mats["carbon"], chassis, subsurf=1, solidify=0.022)
+        px, py, pz = eval_ws(u, 1.0)
+        hdr_grid.append([(px, py - 0.022, pz - 0.004), (px, py + 0.026, pz + 0.005)])
+    make_mirrored_shell("corvette-windshield-header", hdr_grid, mats["carbon"], chassis, subsurf=1, solidify=0.016)
 
     ap_grid = []
     for iv in range(5):
-        v = -0.06 + (iv / 4.0) * 1.06
-        x_out = 0.74 - v * 0.20
-        x_in = x_out - 0.068
-        y_edge = -0.82 + v * 0.80 + 0.13
-        z_edge = 0.722 + v * 0.432 - 0.005
-        ap_grid.append([(x_in, y_edge, z_edge + 0.005), (x_out, y_edge + 0.022, z_edge)])
-    make_mirrored_shell("corvette-a-pillars", ap_grid, mats["carbon"], chassis, subsurf=1, solidify=0.024, weld_center=False)
+        v = iv / 4.0
+        px_i, py_i, pz_i = eval_ws(0.95, v)
+        px_o, py_o, pz_o = eval_ws(1.02, v)
+        ap_grid.append([(px_i, py_i, pz_i + 0.002), (px_o, py_o + 0.014, pz_o - 0.002)])
+    make_mirrored_shell("corvette-a-pillars", ap_grid, mats["carbon"], chassis, subsurf=1, solidify=0.016, weld_center=False)
 
     for side, piv in ((1, door_l_pivot), (-1, door_r_pivot)):
         tag = "l" if side > 0 else "r"
-        # Contour-hugging BVH inner door card & Tension Blue armrest -> ZERO black border through concave closed door!
+        # Contour-hugging BVH door card + closed outer/inner door rim cap + frameless raked C8 glass!
         px_d, py_d, pz_d = side * 0.915, -0.64, 0.48
 
         def door_in_x(yw: float, zw: float, inset: float) -> float:
@@ -1526,17 +1537,39 @@ def build_corvette():
             row_dc = []
             for iz in range(5):
                 zw = 0.24 + (iz / 4.0) * 0.48
-                row_dc.append((door_in_x(yw, zw, 0.034), yl, zw - pz_d))
+                row_dc.append((door_in_x(yw, zw, 0.032), yl, zw - pz_d))
             dc_grid.append(row_dc)
         if side < 0:
             dc_grid = [list(reversed(r)) for r in dc_grid]
-        finalize_bmesh_object(f"corvette-door-card-{tag}", build_grid_bmesh(dc_grid), mats["interior"], parent=piv, subsurf_levels=0, solidify_thickness=0.016, solidify_offset=-1.0 if side > 0 else 1.0, bevel_width=0.006)
+        finalize_bmesh_object(f"corvette-door-card-{tag}", build_grid_bmesh(dc_grid), mats["interior"], parent=piv, subsurf_levels=0, solidify_thickness=0.014, solidify_offset=-1.0 if side > 0 else 1.0, bevel_width=0.005)
+
+        # Closed perimeter inner door jamb strips spanning skin-to-card gap cleanly when open (inset from closed shutline!)
+        rim_top = []
+        for iy in range(5):
+            yw = -0.58 + (iy / 4.0) * 0.82
+            yl = yw - py_d
+            x_out = door_in_x(yw, 0.72, 0.012)
+            x_in = door_in_x(yw, 0.72, 0.038)
+            rim_top.append([(x_out, yl, 0.25), (x_in, yl, 0.25)])
+        if side < 0:
+            rim_top = [list(reversed(r)) for r in rim_top]
+        finalize_bmesh_object(f"corvette-door-silltop-{tag}", build_grid_bmesh(rim_top), mats["interior"], parent=piv, subsurf_levels=0, solidify_thickness=0.010, solidify_offset=-1.0)
+
+        rim_aft = []
+        for iz in range(5):
+            zw = 0.24 + (iz / 4.0) * 0.48
+            x_out = door_in_x(0.24, zw, 0.012)
+            x_in = door_in_x(0.24, zw, 0.038)
+            rim_aft.append([(x_out, 0.88, zw - pz_d), (x_in, 0.88, zw - pz_d)])
+        if side < 0:
+            rim_aft = [list(reversed(r)) for r in rim_aft]
+        finalize_bmesh_object(f"corvette-door-aftcap-{tag}", build_grid_bmesh(rim_aft), mats["interior"], parent=piv, subsurf_levels=0, solidify_thickness=0.012)
 
         arm_grid = []
         for iy in range(5):
             yw = -0.56 + (iy / 4.0) * 0.74
             yl = yw - py_d
-            xa = door_in_x(yw, 0.50, 0.044)
+            xa = door_in_x(yw, 0.50, 0.040)
             arm_grid.append([(xa, yl, 0.00), (xa - side * 0.032, yl, 0.03), (xa - side * 0.032, yl, 0.075), (xa, yl, 0.08)])
         if side < 0:
             arm_grid = [list(reversed(r)) for r in arm_grid]
@@ -1546,15 +1579,15 @@ def build_corvette():
         for iy in range(5):
             yw = -0.58 + (iy / 4.0) * 0.78
             yl = yw - py_d
-            xb = door_in_x(yw, 0.66, 0.038)
+            xb = door_in_x(yw, 0.66, 0.034)
             bol_grid.append([(xb, yl, 0.16), (xb - side * 0.020, yl, 0.21)])
         if side < 0:
             bol_grid = [list(reversed(r)) for r in bol_grid]
         finalize_bmesh_object(f"corvette-door-bolster-{tag}", build_grid_bmesh(bol_grid), mats["tension_blue"], parent=piv, subsurf_levels=0, solidify_thickness=0.012, bevel_width=0.004)
 
-        x_spk = door_in_x(-0.42, 0.36, 0.046)
+        x_spk = door_in_x(-0.42, 0.36, 0.042)
         make_box(f"corvette-door-speaker-{tag}", (0.014, 0.15, 0.12), mats["satin_trim"], piv, (x_spk, 0.22, -0.11), bevel=0.006)
-        x_hdl = door_in_x(-0.36, 0.60, 0.048)
+        x_hdl = door_in_x(-0.36, 0.60, 0.044)
         make_box(f"corvette-door-handle-{tag}", (0.016, 0.11, 0.024), mats["engine_alloy"], piv, (x_hdl, 0.28, 0.12), bevel=0.004)
         make_box(f"corvette-mirror-stalk-{tag}", (0.118, 0.056, 0.034), mats["carbon"], piv, (side * 0.033, 0.08, 0.258), rot=(0, side * -0.22, side * -0.28), bevel=0.008)
         bm_mir = bmesh.new()
@@ -1567,52 +1600,70 @@ def build_corvette():
         for fi in faces_idx:
             bm_mir.faces.new([mv[k] for k in (fi if side > 0 else reversed(fi))])
         finalize_bmesh_object(f"corvette-mirror-cap-{tag}", bm_mir, mats["paint"], piv, loc=(side * 0.127, 0.12, 0.295), subsurf_levels=0, bevel_width=0.015)
-        make_box(f"corvette-door-glass-{tag}", (0.010, 0.60, 0.24), mats["glass"], piv, (-side * 0.063, 0.54, 0.39), rot=(0, side * -0.24, 0), bevel=0.002)
+
+        # True raked frameless C8 coupe window hugging A-pillar & roof rail seamlessly!
+        p_fb = Vector((door_in_x(-0.62, 0.74, 0.014), -0.62 - py_d, 0.74 - pz_d))
+        p_rb = Vector((door_in_x(0.28, 0.80, 0.014), 0.28 - py_d, 0.80 - pz_d))
+        p_ft = Vector((side * 0.515 - px_d, 0.04 - py_d, 1.132 - pz_d))
+        p_rt = Vector((side * 0.495 - px_d, 0.36 - py_d, 1.115 - pz_d))
+        dg_grid = []
+        for iu in range(5):
+            uf = iu / 4.0
+            row_dg = []
+            for iv in range(4):
+                vf = iv / 3.0
+                pt_dg = p_fb.lerp(p_rb, uf).lerp(p_ft.lerp(p_rt, uf), vf)
+                row_dg.append((pt_dg.x + side * math.sin(vf * math.pi) * 0.018, pt_dg.y, pt_dg.z))
+            dg_grid.append(row_dg)
+        if side < 0:
+            dg_grid = [list(reversed(r)) for r in dg_grid]
+        finalize_bmesh_object(f"corvette-door-glass-{tag}", build_grid_bmesh(dg_grid), mats["glass"], parent=piv, subsurf_levels=0, solidify_thickness=0.004, solidify_offset=-1.0)
 
         build_side_wishbone_scoop(side, master_bvh, mats, chassis, piv, (side * 0.915, -0.64, 0.48))
 
     bpy.data.objects.remove(master_obj, do_unlink=True)
 
-    # ==================== 5. RETRACTABLE HTC ROOF + HEADLINER & SEALED LT2 V8 ENGINE BAY ====================
-    roof_pivot = new_empty("corvette-roof", chassis, (0.0, 0.08, 1.095))
+    # ==================== 5. FLUSH LOCKED HTC ROOF + HEADLINER & MUSCULAR LT2 V8 ENGINE BAY ====================
+    roof_pivot = new_empty("corvette-roof", chassis, (0.0, 0.22, 1.148))
     roof_grid = []
     head_grid = []
     for iu in range(9):
         u = iu / 8.0
         row = []
         hrow = []
+        _, yf_h, zf_h = eval_ws(u, 1.0)
         for iv in range(7):
             v = iv / 6.0
-            y = -0.14 + v * 0.52
-            x = u * (0.52 - v * 0.04)
-            z = (1.0 - u ** 2) * 0.024 - (v - 0.4) ** 2 * 0.020
-            row.append((x, y, z))
-            hrow.append((x * 0.94, -0.12 + v * 0.48, z - 0.012))
+            xw = u * (0.52 - v * 0.04)
+            yw = (yf_h + 0.008) * (1.0 - v) + (0.45 + (u ** 2) * 0.05) * v
+            zw = (zf_h + 0.002) * (1.0 - v) + (1.125 - (u ** 2) * 0.014) * v + math.sin(v * math.pi) * (0.012 * (1.0 - u ** 2))
+            row.append((xw, yw - 0.22, zw - 1.148))
+            hrow.append((xw * 0.94, (yw - 0.22) * 0.94, zw - 1.148 - 0.013))
         roof_grid.append(row)
         head_grid.append(hrow)
     make_mirrored_shell("corvette-roof-panel", roof_grid, mats["paint"], roof_pivot, subsurf=2, solidify=0.016)
     make_mirrored_shell("corvette-roof-headliner", head_grid, mats["interior"], roof_pivot, subsurf=1, solidify=0.008)
-    make_box("corvette-roof-rear-glass", (0.64, 0.024, 0.18), mats["glass"], roof_pivot, (0, 0.34, -0.09), rot=(0.24, 0, 0), bevel=0.004)
+    make_box("corvette-roof-rear-glass", (0.64, 0.020, 0.16), mats["glass"], roof_pivot, (0, 0.23, -0.11), rot=(0.24, 0, 0), bevel=0.004)
 
-    engine_bay = new_empty("corvette-lt2-engine", chassis, (0.0, 1.22, 0.66))
-    make_box("corvette-engine-floor", (0.74, 1.48, 0.04), mats["matte_dark"], engine_bay, (0, 0.04, -0.10), bevel=0.006)
-    make_box("corvette-engine-front-wall", (0.72, 0.05, 0.28), mats["interior"], engine_bay, (0, -0.70, 0.03), bevel=0.006)
-    make_box("corvette-engine-rear-wall", (0.72, 0.05, 0.28), mats["interior"], engine_bay, (0, 0.76, 0.03), bevel=0.006)
+    engine_bay = new_empty("corvette-lt2-engine", chassis, (0.0, 1.22, 0.69))
+    make_box("corvette-engine-floor", (0.74, 1.48, 0.04), mats["matte_dark"], engine_bay, (0, 0.04, -0.11), bevel=0.006)
+    make_box("corvette-engine-front-wall", (0.72, 0.05, 0.28), mats["interior"], engine_bay, (0, -0.70, 0.02), bevel=0.006)
+    make_box("corvette-engine-rear-wall", (0.72, 0.05, 0.28), mats["interior"], engine_bay, (0, 0.76, 0.02), bevel=0.006)
     for side in (1, -1):
-        make_box(f"corvette-engine-wall-{side}", (0.045, 1.46, 0.28), mats["interior"], engine_bay, (side * 0.35, 0.03, 0.03), bevel=0.008)
-        make_box(f"corvette-engine-apron-{side}", (0.14, 1.48, 0.024), mats["carbon"], engine_bay, (side * 0.38, 0.03, 0.175), bevel=0.008)
-        make_box(f"corvette-engine-xbrace-{side}", (0.028, 0.96, 0.024), mats["satin_trim"], engine_bay, (side * 0.18, 0.02, 0.202), rot=(0, 0, side * 0.30), bevel=0.004)
-        make_box(f"corvette-engine-pad-{side}", (0.07, 0.07, 0.03), mats["engine_alloy"], engine_bay, (side * 0.30, -0.44, 0.182), bevel=0.005)
-    make_box("corvette-engine-block", (0.58, 0.78, 0.20), mats["engine_alloy"], engine_bay, (0, 0.02, -0.02), bevel=0.016)
-    make_box("corvette-lt2-plenum", (0.48, 0.66, 0.10), mats["engine_red"], engine_bay, (0, 0.02, 0.120), bevel=0.020)
-    make_box("corvette-lt2-airbox", (0.40, 0.22, 0.12), mats["carbon"], engine_bay, (0, 0.50, 0.08), bevel=0.012)
+        make_box(f"corvette-engine-wall-{side}", (0.045, 1.46, 0.28), mats["interior"], engine_bay, (side * 0.35, 0.03, 0.02), bevel=0.008)
+        make_box(f"corvette-engine-apron-{side}", (0.14, 1.48, 0.024), mats["carbon"], engine_bay, (side * 0.38, 0.03, 0.165), bevel=0.008)
+        make_box(f"corvette-engine-xbrace-{side}", (0.030, 0.98, 0.024), mats["satin_trim"], engine_bay, (side * 0.18, 0.02, 0.195), rot=(0, 0, side * 0.30), bevel=0.004)
+        make_box(f"corvette-engine-pad-{side}", (0.07, 0.07, 0.03), mats["engine_alloy"], engine_bay, (side * 0.30, -0.44, 0.175), bevel=0.005)
+    make_box("corvette-engine-block", (0.60, 0.80, 0.20), mats["engine_alloy"], engine_bay, (0, 0.02, -0.02), bevel=0.016)
+    make_box("corvette-lt2-plenum", (0.52, 0.70, 0.12), mats["engine_red"], engine_bay, (0, 0.02, 0.130), bevel=0.022)
+    make_box("corvette-lt2-airbox", (0.42, 0.24, 0.12), mats["carbon"], engine_bay, (0, 0.50, 0.08), bevel=0.012)
     for side in (1, -1):
         tag = "l" if side > 0 else "r"
-        make_box(f"corvette-lt2-vc-{tag}", (0.14, 0.70, 0.09), mats["engine_red"], engine_bay, (side * 0.30, 0.02, 0.065), rot=(0, side * -0.24, 0), bevel=0.014)
-        make_box(f"corvette-lt2-rail-{tag}", (0.040, 0.66, 0.040), mats["engine_alloy"], engine_bay, (side * 0.18, 0.02, 0.160), bevel=0.010)
+        make_box(f"corvette-lt2-vc-{tag}", (0.15, 0.72, 0.10), mats["engine_red"], engine_bay, (side * 0.31, 0.02, 0.075), rot=(0, side * -0.24, 0), bevel=0.014)
+        make_box(f"corvette-lt2-rail-{tag}", (0.042, 0.68, 0.042), mats["engine_alloy"], engine_bay, (side * 0.18, 0.02, 0.172), bevel=0.010)
     for idx in range(4):
-        ry = -0.20 + idx * 0.14
-        make_box(f"corvette-lt2-runner-{idx}", (0.52, 0.044, 0.028), mats["engine_alloy"], engine_bay, (0, ry, 0.173), bevel=0.008)
+        ry = -0.21 + idx * 0.145
+        make_box(f"corvette-lt2-runner-{idx}", (0.56, 0.048, 0.030), mats["engine_alloy"], engine_bay, (0, ry, 0.184), bevel=0.008)
 
     sur_grid = [
         [(0.0, -1.00, 0.001), (0.27, -1.00, 0.001)],
@@ -1741,13 +1792,7 @@ def build_corvette():
     build_wheel("corvette-wheel-rl", 1, False, (0.850, 1.433, 0.362))
     build_wheel("corvette-wheel-rr", -1, False, (-0.850, 1.433, 0.362))
 
-    roof_pivot.hide_viewport = True
-    roof_pivot.hide_render = True
-    for ob in bpy.data.objects:
-        if "corvette-door-glass" in ob.name or ob.parent == roof_pivot:
-            ob.hide_viewport = True
-            ob.hide_render = True
-
+    # Save visible state in GLB so export_apply=True bakes Mirror + Subsurf + Solidify on ALL meshes including HTC roof!
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_OUT)
     bpy.ops.export_scene.gltf(
         filepath=GLB_OUT,
@@ -1768,7 +1813,7 @@ def build_corvette():
             total_tris += len(me.loop_triangles)
             eo.to_mesh_clear()
 
-    print(f"CORVETTE_BLENDER_V64 tris={total_tris} glb={GLB_OUT} bytes={os.path.getsize(GLB_OUT)}")
+    print(f"CORVETTE_BLENDER_V65 tris={total_tris} glb={GLB_OUT} bytes={os.path.getsize(GLB_OUT)}")
 
 
 build_corvette()

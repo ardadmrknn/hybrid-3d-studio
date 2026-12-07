@@ -153,8 +153,8 @@ export function createCorvetteERayModel(opts?: {
       roofPivot.visible = state.roofClosed;
       roofPivot.position.set(
         roofRest.x,
-        state.roofClosed ? roofRest.y : roofRest.y - 0.24,
-        state.roofClosed ? roofRest.z : roofRest.z - 0.62,
+        state.roofClosed ? roofRest.y : roofRest.y - 0.36,
+        state.roofClosed ? roofRest.z : roofRest.z - 0.84,
       );
     }
     if (glassL) {
@@ -428,11 +428,11 @@ export function createCorvetteERayModel(opts?: {
       }
 
       if (roofPivot) {
-        const tRoofY = state.roofClosed ? roofRest.y : roofRest.y - 0.24;
-        const tRoofZ = state.roofClosed ? roofRest.z : roofRest.z - 0.62;
+        const tRoofY = state.roofClosed ? roofRest.y : roofRest.y - 0.36;
+        const tRoofZ = state.roofClosed ? roofRest.z : roofRest.z - 0.84;
         roofPivot.position.y = THREE.MathUtils.lerp(roofPivot.position.y, tRoofY, alpha);
         roofPivot.position.z = THREE.MathUtils.lerp(roofPivot.position.z, tRoofZ, alpha);
-        roofPivot.visible = state.roofClosed || roofPivot.position.y > roofRest.y - 0.19;
+        roofPivot.visible = state.roofClosed || roofPivot.position.y > roofRest.y - 0.24;
       }
 
       if (glassL) {

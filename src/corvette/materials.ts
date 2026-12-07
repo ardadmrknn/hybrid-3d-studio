@@ -134,6 +134,13 @@ export function upgradeCorvetteGlbMaterials(
         clearcoatRoughness: 0.05,
         envMapIntensity: 1.15,
       });
+    } else if (name === 'corvette-tension-blue-leather') {
+      const lthr = std.clone();
+      lthr.color.set('#1456c8');
+      lthr.metalness = 0.05;
+      lthr.roughness = 0.46;
+      lthr.envMapIntensity = 0.85;
+      out = lthr;
     } else {
       const cloned = std.clone();
       if (DOUBLE_SIDED_MESHES.has(meshName)) {
