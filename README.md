@@ -6,9 +6,10 @@
 
 ## Öne Çıkan Özellikler
 
-- **Çift Karakter Desteği:**
+- **Çoklu Karakter & Oyun Modeli Desteği:**
   - **🤖 Scout Explorer Robot 3B:** Modüler mekanik gövde, asimetrik sırt rayı, parlak vizör, `19` eklem (`66.112` üçgen).
   - **🌙 Luna — Stylized Low-Poly 3B:** Kaynaklı düşük poligon ağ + `17` kemikli `SkinnedMesh` iskelet, prosedürel göz/saç/çorap `CanvasTexture` dokuları ve esnek saç fiziği (`13.524` üçgen).
+  - **🧩 Quadrix — 5 Tetromino Parçası (`T`, `J`, `L`, `O`, `I`):** Yerleşik `image-generator` referanslarıyla **Quadrix Lit Tech Glass** stilinde üretilen keskin 45° pahlı 5 oyun parçası (`7.404` toplam üçgen · parça başına `1.476–1.500` üçgen · tekil veya set halinde `.glb` dışa aktarma).
 - **Mobil & `9:16` Dikey Ekran Uyumlu Arayüz:** Dikey ekran oranına göre otomatik kamera kadrajı, açılabilir alt kontrol çekmecesi, alt hızlı erişim çubuğu ve dokunmatik `OrbitControls` / `TransformControls` desteği.
 - **Gerçek Zamanlı Rig & Pozlama:** `Raycaster` ile parça seçimi, yerel eksenli eklem döndürme gizmosu, 3 eksenli eklem sürgüleri ve patlatılmış görünüm (explode).
 - **6 Animasyon & Stüdyo Işıklandırma:** A-Poz, Yan Nötr, Idle, Yürüyüş, Selam Ver, Hover + Referans Stüdyo / Hangar / Kabartma ışık önayarları.
@@ -22,6 +23,9 @@
 
 ### Luna — Stylized Low-Poly 3B
 ![Luna 4 Yönlü Referans Görselleri](public/refs/luna-views.webp)
+
+### Quadrix — 5 Tetromino Parçası (T, J, L, O, I)
+![Quadrix 5 Parça Referans Görselleri](public/refs/quadrix-views.webp)
 
 ## Yerel Geliştirme
 

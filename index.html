@@ -26,6 +26,7 @@
       <div class="char-switcher" role="group" aria-label="Karakter Seçimi">
         <button data-char="robot" class="char-btn active">🤖 Scout Robot</button>
         <button data-char="luna" class="char-btn">🌙 Luna</button>
+        <button data-char="quadrix" class="char-btn">🧩 Quadrix</button>
       </div>
       <div class="cam-pills">
         <button data-cam="front" class="pill">Ön<span class="cam-axis"> (+Z)</span></button>
@@ -39,6 +40,16 @@
           <span class="btn-icon">ℹ️</span> <span class="about-label">Sistem Hakkında</span>
         </button>
         <button id="toggle-panel" class="icon-btn" title="Paneli Gizle / Göster">Panel</button>
+      </div>
+      <div class="quadrix-subbar" id="quadrix-subbar" role="group" aria-label="Quadrix Parça Seçimi" hidden>
+        <div class="quadrix-pills">
+          <button data-qpiece="all" class="qpiece-btn active" style="--piece-color:#00e5c8">Hepsi (5)</button>
+          <button data-qpiece="t" class="qpiece-btn" style="--piece-color:#BE50FF">T</button>
+          <button data-qpiece="j" class="qpiece-btn" style="--piece-color:#70A0FF">J</button>
+          <button data-qpiece="l" class="qpiece-btn" style="--piece-color:#FFA500">L</button>
+          <button data-qpiece="o" class="qpiece-btn" style="--piece-color:#FFC828">O</button>
+          <button data-qpiece="i" class="qpiece-btn" style="--piece-color:#00FFDD">I</button>
+        </div>
       </div>
     </header>
 
@@ -181,6 +192,17 @@
               <button class="chip ref-jump" data-jump-char="luna">Stüdyoda Aç</button>
             </div>
             <img id="ref-img-luna" class="ref-sheet" alt="Luna 4 yönlü referans görselleri" loading="lazy" />
+          </article>
+
+          <article class="ref-card">
+            <div class="ref-card-head">
+              <div>
+                <h3>🧩 Quadrix — 5 Tetromino Parçası (T, J, L, O, I)</h3>
+                <p>Lit Tech Glass stilinde 5 ayrı rigli parça · Keskin 45° pahlı cam kabuk, iç neon çerçeve ve tekil GLB çıktısı</p>
+              </div>
+              <button class="chip ref-jump" data-jump-char="quadrix">Stüdyoda Aç</button>
+            </div>
+            <img id="ref-img-quadrix" class="ref-sheet" alt="Quadrix T, J, L, O, I 5 parça referans görselleri" loading="lazy" />
           </article>
         </div>
 

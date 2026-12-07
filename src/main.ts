@@ -8,6 +8,8 @@ import {
 } from './robot/buildScoutRobot.ts';
 import { createScoutRobotAnimator } from './robot/animations.ts';
 import { createLowPolyLunaModel } from './luna/buildLowPolyLuna.ts';
+import { createQuadrixPiecesModel } from './quadrix/buildQuadrixPieces.ts';
+import type { QuadrixFilterId } from './quadrix/materials.ts';
 import { createStudioScene, type CameraPreset, type LightingPreset } from './robot/sceneSetup.ts';
 import type {
   AnimationClipId,
@@ -23,7 +25,14 @@ if (evalMode) {
   document.body.classList.add('eval-mode');
 }
 
-const initialCharParam: CharacterId = params.get('char') === 'luna' ? 'luna' : 'robot';
+const rawCharParam = params.get('char');
+const initialCharParam: CharacterId =
+  rawCharParam === 'luna' ? 'luna' : rawCharParam === 'quadrix' ? 'quadrix' : 'robot';
+const rawPieceParam = params.get('piece');
+const validQuadrixFilters: readonly QuadrixFilterId[] = ['all', 't', 'j', 'l', 'o', 'i'];
+const initialQuadrixPiece: QuadrixFilterId = validQuadrixFilters.includes(rawPieceParam as QuadrixFilterId)
+  ? (rawPieceParam as QuadrixFilterId)
+  : 'all';
 const initialPoseParam: PosePreset = params.get('pose') === 'side-neutral' ? 'side-neutral' : 'a-pose';
 const initialViewParam = (params.get('view') as CameraPreset | null) ?? 'hero';
 
@@ -125,14 +134,57 @@ const lunaEntry: CharacterEntry = {
 };
 attachPivotMarkers(lunaEntry);
 
+const quadrixBuilt = createQuadrixPiecesModel({
+  initialPose: initialPoseParam,
+  initialFilter: initialQuadrixPiece,
+});
+
+function getQuadrixFraming(filter: QuadrixFilterId): CharacterEntry['cameraFraming'] {
+  if (filter === 'all') {
+    return { targetY: 0.49, dist: 2.56, heroPos: [1.55, 0.96, 2.02] };
+  }
+  if (filter === 'i') {
+    return { targetY: 0.48, dist: 2.05, heroPos: [1.18, 0.78, 1.56] };
+  }
+  if (filter === 'o') {
+    return { targetY: 0.48, dist: 1.62, heroPos: [0.95, 0.70, 1.32] };
+  }
+  return { targetY: 0.48, dist: 1.78, heroPos: [1.04, 0.74, 1.42] };
+}
+
+const quadrixEntry: CharacterEntry = {
+  id: 'quadrix',
+  label: 'Quadrix — T / J / L / O / I Parçaları',
+  badge: 'Quadrix Lit Tech Glass 3B',
+  root: quadrixBuilt.root,
+  runtime: quadrixBuilt.runtime,
+  animator: quadrixBuilt.animator,
+  cameraFraming: getQuadrixFraming(initialQuadrixPiece),
+  contactShadowConfig: {
+    positions: [
+      [0.24, 0.001, 0.04],
+      [-0.24, 0.001, 0.04],
+    ],
+    size: [0.34, 0.24],
+  },
+  specialToggle: {
+    key: 'neon-pulse',
+    label: 'Neon Işık Nabzı',
+    defaultChecked: true,
+  },
+};
+attachPivotMarkers(quadrixEntry);
+
 const characters: Record<CharacterId, CharacterEntry> = {
   robot: robotEntry,
   luna: lunaEntry,
+  quadrix: quadrixEntry,
 };
 
 const specialOptionState: Record<CharacterId, boolean> = {
   robot: true,
   luna: true,
+  quadrix: true,
 };
 
 let activeChar: CharacterEntry = characters[initialCharParam];
@@ -145,7 +197,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.minDistance = 0.55;
-controls.maxDistance = 5.0;
+controls.maxDistance = 7.5;
 
 const isMobileViewport = () => window.innerWidth <= 768;
 
@@ -172,6 +224,9 @@ transformControls.addEventListener('objectChange', () => {
 // ==================== UI REFERENCES ====================
 const charTitleEl = document.getElementById('char-title')!;
 const charButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-char]'));
+const quadrixSubbar = document.getElementById('quadrix-subbar')!;
+const qpieceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-qpiece]'));
+let activeQuadrixPiece: QuadrixFilterId = initialQuadrixPiece;
 const panel = document.getElementById('control-panel')!;
 if (!evalMode && isMobileViewport()) {
   panel.classList.add('collapsed');
@@ -211,6 +266,7 @@ document.getElementById('close-panel-mobile')!.addEventListener('click', () => {
 const aboutModal = document.getElementById('about-modal')!;
 const refImgRobot = document.getElementById('ref-img-robot') as HTMLImageElement;
 const refImgLuna = document.getElementById('ref-img-luna') as HTMLImageElement;
+const refImgQuadrix = document.getElementById('ref-img-quadrix') as HTMLImageElement;
 let refsLoaded = false;
 
 function openAboutModal() {
@@ -220,6 +276,7 @@ function openAboutModal() {
       : `${import.meta.env.BASE_URL}/`;
     refImgRobot.src = `${baseUrl}refs/robot-views.webp`;
     refImgLuna.src = `${baseUrl}refs/luna-views.webp`;
+    refImgQuadrix.src = `${baseUrl}refs/quadrix-views.webp`;
     refsLoaded = true;
   }
   aboutModal.hidden = false;
@@ -312,15 +369,22 @@ let selectedJointId = '';
 
 function populateJointSelect() {
   jointSelect.innerHTML = '';
-  const jointList = Object.values(activeChar.runtime.joints);
+  const jointList = Object.values(activeChar.runtime.joints).filter((j) => isObjectChainVisible(j.node));
   for (const j of jointList) {
     const opt = document.createElement('option');
     opt.value = j.id;
     opt.textContent = j.label;
     jointSelect.appendChild(opt);
   }
-  const preferred = activeChar.id === 'luna' ? 'luna-head' : 'helmet';
-  selectedJointId = activeChar.runtime.joints[preferred] ? preferred : (jointList[0]?.id ?? '');
+  const preferred =
+    activeChar.id === 'luna'
+      ? 'luna-head'
+      : activeChar.id === 'quadrix'
+        ? activeQuadrixPiece === 'all'
+          ? 'quadrix-piece-t'
+          : `quadrix-piece-${activeQuadrixPiece}`
+        : 'helmet';
+  selectedJointId = jointList.some((j) => j.id === preferred) ? preferred : (jointList[0]?.id ?? '');
   jointSelect.value = selectedJointId;
 }
 
@@ -556,34 +620,54 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
 // ==================== STATS & MANIFEST ====================
 const modelStatsEl = document.getElementById('model-stats')!;
 
+function isObjectChainVisible(obj: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (!cur.visible) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
+function getActivePickables(): THREE.Mesh[] {
+  return Object.values(activeChar.runtime.meshes).filter((m) => isObjectChainVisible(m));
+}
+
 function computeStats() {
   let tris = 0;
   let meshCount = 0;
   activeChar.root.traverse((c) => {
     const m = c as THREE.Mesh;
-    if (m.isMesh && m.geometry !== pivotGeo) {
+    if (m.isMesh && m.geometry !== pivotGeo && isObjectChainVisible(m)) {
       meshCount += 1;
       const g = m.geometry;
       tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
     }
   });
+  const activeNodesCount = Object.values(activeChar.runtime.nodes).filter((n) => isObjectChainVisible(n)).length;
   return {
     tris: Math.round(tris),
     meshCount,
-    nodeCount: Object.keys(activeChar.runtime.nodes).length,
+    nodeCount: activeNodesCount,
   };
 }
 
 function updateStatsUI() {
   const st = computeStats();
-  modelStatsEl.innerHTML = `Üçgen: <strong>${st.tris.toLocaleString('tr-TR')}</strong> · Mesh: <strong>${st.meshCount}</strong> · Bileşen: <strong>${st.nodeCount}</strong> · Eklem: <strong>${Object.keys(activeChar.runtime.joints).length}</strong>`;
+  const visibleJoints = Object.values(activeChar.runtime.joints).filter((j) => isObjectChainVisible(j.node)).length;
+  modelStatsEl.innerHTML = `Üçgen: <strong>${st.tris.toLocaleString('tr-TR')}</strong> · Mesh: <strong>${st.meshCount}</strong> · Bileşen: <strong>${st.nodeCount}</strong> · Eklem: <strong>${visibleJoints}</strong>`;
 }
 
 function buildPartsManifest() {
   const st = computeStats();
-  const rootKey = activeChar.id === 'luna' ? 'luna-root' : 'root';
+  const rootKey =
+    activeChar.id === 'luna'
+      ? 'luna-root'
+      : activeChar.id === 'quadrix'
+        ? 'quadrix-root'
+        : 'root';
   const parts = Object.entries(activeChar.runtime.nodes)
-    .filter(([id]) => id !== rootKey)
+    .filter(([id, node]) => id !== rootKey && isObjectChainVisible(node))
     .map(([id, node]) => {
       let triangles = 0;
       node.traverse((c) => {
@@ -599,7 +683,14 @@ function buildPartsManifest() {
       return { name: id, kind: 'part', module: id, triangles: Math.round(triangles) };
     });
   return {
-    model: activeChar.id === 'luna' ? 'luna-character' : 'scout-explorer-robot',
+    model:
+      activeChar.id === 'luna'
+        ? 'luna-character'
+        : activeChar.id === 'quadrix'
+          ? activeQuadrixPiece === 'all'
+            ? 'quadrix-tetromino-set'
+            : `quadrix-piece-${activeQuadrixPiece}`
+          : 'scout-explorer-robot',
     parts,
     unnamedMeshes: 0,
     integralMeshes: st.meshCount,
@@ -607,23 +698,35 @@ function buildPartsManifest() {
   };
 }
 
+function getExportTargetObject(): { target: THREE.Object3D; slug: string } {
+  if (activeChar.id === 'quadrix' && activeQuadrixPiece !== 'all') {
+    const pieceNode = activeChar.runtime.nodes[`quadrix-piece-${activeQuadrixPiece}`];
+    if (pieceNode) {
+      return { target: pieceNode, slug: `quadrix-${activeQuadrixPiece}` };
+    }
+  }
+  return { target: activeChar.root, slug: activeChar.id };
+}
+
 document.getElementById('export-manifest')!.addEventListener('click', () => {
+  const { slug } = getExportTargetObject();
   const blob = new Blob([JSON.stringify(buildPartsManifest(), null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${activeChar.id}-parts-manifest.json`;
+  a.download = `${slug}-parts-manifest.json`;
   a.click();
 });
 
 document.getElementById('export-glb')!.addEventListener('click', () => {
+  const { target, slug } = getExportTargetObject();
   const exporter = new GLTFExporter();
   exporter.parse(
-    activeChar.root,
+    target,
     (result) => {
       const blob = new Blob([result as ArrayBuffer], { type: 'model/gltf-binary' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `${activeChar.id}-3d.glb`;
+      a.download = `${slug}-3d.glb`;
       a.click();
     },
     (err) => console.error('GLB export error:', err),
@@ -632,10 +735,53 @@ document.getElementById('export-glb')!.addEventListener('click', () => {
 });
 
 // ==================== CHARACTER SWITCHER ====================
+function syncQuadrixSubbarUI() {
+  const isQuadrix = activeChar.id === 'quadrix';
+  quadrixSubbar.hidden = !isQuadrix;
+  qpieceButtons.forEach((b) => b.classList.toggle('active', b.dataset.qpiece === activeQuadrixPiece));
+  if (isQuadrix) {
+    charTitleEl.textContent =
+      activeQuadrixPiece === 'all'
+        ? 'Quadrix — T / J / L / O / I Parçaları'
+        : `Quadrix — ${activeQuadrixPiece.toUpperCase()} Parçası 3B`;
+    quadrixEntry.cameraFraming = getQuadrixFraming(activeQuadrixPiece);
+    quadrixEntry.contactShadowConfig =
+      activeQuadrixPiece === 'all'
+        ? { positions: [[0.24, 0.001, 0.04], [-0.24, 0.001, 0.04]], size: [0.34, 0.24] }
+        : { positions: [[0, 0.001, 0]], size: [0.28, 0.16] };
+  }
+}
+
+function selectQuadrixPiece(pieceId: QuadrixFilterId) {
+  activeQuadrixPiece = pieceId;
+  quadrixBuilt.setPieceFilter(pieceId);
+  if (activeChar.id !== 'quadrix') {
+    switchCharacter('quadrix');
+    return;
+  }
+  syncQuadrixSubbarUI();
+  pickableMeshes = getActivePickables();
+  hoveredMesh = null;
+  hoverTag.hidden = true;
+  populateJointSelect();
+  if (gizmoEnabled && activeChar.runtime.joints[selectedJointId]) {
+    transformControls.attach(activeChar.runtime.joints[selectedJointId].node);
+    gizmoHelper.visible = true;
+  }
+  syncJointSliders(selectedJointId);
+  studio.setContactShadowLayout(
+    quadrixEntry.contactShadowConfig.positions,
+    quadrixEntry.contactShadowConfig.size,
+  );
+  studio.applyCameraPreset(activeView, controls, quadrixEntry.cameraFraming, getCameraMobileFramingOpts());
+  updateStatsUI();
+}
+
 function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
   document.body.dataset.theme = activeChar.id;
   charTitleEl.textContent = activeChar.label;
   charButtons.forEach((b) => b.classList.toggle('active', b.dataset.char === activeChar.id));
+  syncQuadrixSubbarUI();
 
   // Special toggle
   optSpecialLabel.textContent = activeChar.specialToggle.label;
@@ -651,7 +797,7 @@ function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
   activeChar.runtime.setExplodeFactor(explodePct / 100);
 
   // Joints & Picker
-  pickableMeshes = Object.values(activeChar.runtime.meshes);
+  pickableMeshes = getActivePickables();
   hoveredMesh = null;
   hoverTag.hidden = true;
   selectedInfo.innerHTML =
@@ -711,6 +857,13 @@ charButtons.forEach((btn) => {
   });
 });
 
+qpieceButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const pieceId = btn.dataset.qpiece as QuadrixFilterId;
+    selectQuadrixPiece(pieceId);
+  });
+});
+
 // Initialize starting character
 syncCharacterUI({ pose: initialPoseParam });
 
@@ -721,7 +874,12 @@ syncCharacterUI({ pose: initialPoseParam });
     renderer.render(scene, camera);
   },
   getActiveCharacter: () => activeChar.id,
-  setView: (view: CameraPreset, pose?: PosePreset, charId?: CharacterId) => {
+  setQuadrixPiece: (piece: QuadrixFilterId) => {
+    selectQuadrixPiece(piece);
+    renderer.render(scene, camera);
+  },
+  getQuadrixPiece: () => activeQuadrixPiece,
+  setView: (view: CameraPreset, pose?: PosePreset, charId?: CharacterId, quadrixPiece?: QuadrixFilterId) => {
     if (charId && charId !== activeChar.id) {
       switchCharacter(charId, pose ? { pose } : undefined);
     } else if (pose) {
@@ -730,6 +888,9 @@ syncCharacterUI({ pose: initialPoseParam });
       activeChar.animator.playClip(pose);
       activeChar.animator.update(0.016);
       setActiveAnimButton(pose);
+    }
+    if (activeChar.id === 'quadrix' && quadrixPiece) {
+      selectQuadrixPiece(quadrixPiece);
     }
     activeView = view;
     setActiveCamButton(view);

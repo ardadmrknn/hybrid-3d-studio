@@ -17,6 +17,13 @@ body[data-theme='luna'] {
   --badge-fg: #ebd0a6;
 }
 
+body[data-theme='quadrix'] {
+  --accent: #00e5c8;
+  --accent-soft: rgba(0, 229, 200, 0.20);
+  --accent-border: rgba(112, 160, 255, 0.62);
+  --badge-fg: #8fffe9;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -49,9 +56,10 @@ body {
   left: 14px;
   right: 14px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   pointer-events: none;
   z-index: 20;
 }
@@ -116,6 +124,67 @@ body {
 .char-btn.active {
   background: var(--accent-soft);
   border-color: var(--accent-border);
+  color: #fff;
+}
+
+.quadrix-subbar {
+  flex: 1 0 100%;
+  order: 5;
+  display: flex;
+  justify-content: center;
+  pointer-events: none !important;
+}
+
+.quadrix-subbar[hidden] {
+  display: none;
+}
+
+.quadrix-pills {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 5px 6px;
+}
+
+.qpiece-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.qpiece-btn::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--piece-color, #00e5c8);
+  box-shadow: 0 0 8px var(--piece-color, #00e5c8);
+}
+
+.qpiece-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.qpiece-btn.active {
+  background: rgba(16, 22, 34, 0.92);
+  border-color: var(--piece-color, #00e5c8);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--piece-color, #00e5c8) 38%, transparent);
   color: #fff;
 }
 
@@ -496,6 +565,7 @@ body.eval-mode .mobile-dock {
     grid-template-areas:
       'brand actions'
       'switcher switcher'
+      'subbar subbar'
       'cams cams';
     gap: 6px;
   }
@@ -533,15 +603,38 @@ body.eval-mode .mobile-dock {
   .char-switcher {
     grid-area: switcher;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     padding: 4px;
     gap: 5px;
   }
 
   .char-btn {
-    padding: 7px 8px;
-    font-size: 12px;
+    padding: 7px 6px;
+    font-size: 11.5px;
     text-align: center;
+    white-space: nowrap;
+  }
+
+  .quadrix-subbar {
+    grid-area: subbar;
+    flex: unset;
+    order: unset;
+    width: 100%;
+  }
+
+  .quadrix-pills {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1.45fr repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .qpiece-btn {
+    justify-content: center;
+    padding: 6px 4px;
+    font-size: 11px;
+    gap: 4px;
   }
 
   .cam-pills {
