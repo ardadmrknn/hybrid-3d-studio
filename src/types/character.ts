@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 
-export type CharacterId = 'robot' | 'luna' | 'quadrix';
+export type CharacterId = 'robot' | 'luna' | 'quadrix' | 'quadrix-board';
 export type AnimationClipId = 'a-pose' | 'side-neutral' | 'idle' | 'walk' | 'wave' | 'hover';
 export type PosePreset = 'a-pose' | 'side-neutral';
 export type CameraPreset = 'front' | 'back' | 'right' | 'left' | 'hero';

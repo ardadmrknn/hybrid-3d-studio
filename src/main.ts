@@ -9,7 +9,9 @@ import {
 import { createScoutRobotAnimator } from './robot/animations.ts';
 import { createLowPolyLunaModel } from './luna/buildLowPolyLuna.ts';
 import { createQuadrixPiecesModel } from './quadrix/buildQuadrixPieces.ts';
+import { createQuadrixBoardModel } from './quadrix/buildQuadrixBoard.ts';
 import type { QuadrixFilterId } from './quadrix/materials.ts';
+import type { TetrisSnapshot } from './quadrix/tetrisEngine.ts';
 import { createStudioScene, type CameraPreset, type LightingPreset } from './robot/sceneSetup.ts';
 import type {
   AnimationClipId,
@@ -27,7 +29,13 @@ if (evalMode) {
 
 const rawCharParam = params.get('char');
 const initialCharParam: CharacterId =
-  rawCharParam === 'luna' ? 'luna' : rawCharParam === 'quadrix' ? 'quadrix' : 'robot';
+  rawCharParam === 'luna'
+    ? 'luna'
+    : rawCharParam === 'quadrix'
+      ? 'quadrix'
+      : rawCharParam === 'quadrix-board'
+        ? 'quadrix-board'
+        : 'robot';
 const rawPieceParam = params.get('piece');
 const validQuadrixFilters: readonly QuadrixFilterId[] = ['all', 't', 'j', 'l', 'o', 'i'];
 const initialQuadrixPiece: QuadrixFilterId = validQuadrixFilters.includes(rawPieceParam as QuadrixFilterId)
@@ -175,16 +183,42 @@ const quadrixEntry: CharacterEntry = {
 };
 attachPivotMarkers(quadrixEntry);
 
+const quadrixBoardBuilt = createQuadrixBoardModel({
+  initialPose: initialPoseParam,
+});
+
+const quadrixBoardEntry: CharacterEntry = {
+  id: 'quadrix-board',
+  label: 'Quadrix 3B — Oynanabilir Tahta',
+  badge: 'Quadrix 10×20 Playable 3B',
+  root: quadrixBoardBuilt.root,
+  runtime: quadrixBoardBuilt.runtime,
+  animator: quadrixBoardBuilt.animator,
+  cameraFraming: { targetY: 0.64, dist: 3.04, heroPos: [0.88, 0.88, 2.78] },
+  contactShadowConfig: {
+    positions: [[0, 0.001, 0]],
+    size: [0.46, 0.16],
+  },
+  specialToggle: {
+    key: 'ghost-piece',
+    label: 'Gölge Parça (Ghost)',
+    defaultChecked: true,
+  },
+};
+attachPivotMarkers(quadrixBoardEntry);
+
 const characters: Record<CharacterId, CharacterEntry> = {
   robot: robotEntry,
   luna: lunaEntry,
   quadrix: quadrixEntry,
+  'quadrix-board': quadrixBoardEntry,
 };
 
 const specialOptionState: Record<CharacterId, boolean> = {
   robot: true,
   luna: true,
   quadrix: true,
+  'quadrix-board': true,
 };
 
 let activeChar: CharacterEntry = characters[initialCharParam];
@@ -226,6 +260,15 @@ const charTitleEl = document.getElementById('char-title')!;
 const charButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-char]'));
 const quadrixSubbar = document.getElementById('quadrix-subbar')!;
 const qpieceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-qpiece]'));
+const tetrisHud = document.getElementById('tetris-hud')!;
+const tetrisTouchPad = document.getElementById('tetris-touch-pad')!;
+const tetrisToggleBtn = document.getElementById('tetris-toggle-btn') as HTMLButtonElement;
+const tetrisRestartBtn = document.getElementById('tetris-restart-btn') as HTMLButtonElement;
+const tetrisScoreEl = document.getElementById('tetris-score')!;
+const tetrisLevelEl = document.getElementById('tetris-level')!;
+const tetrisLinesEl = document.getElementById('tetris-lines')!;
+const tetrisStatusEl = document.getElementById('tetris-status')!;
+const tpadButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-tact]'));
 let activeQuadrixPiece: QuadrixFilterId = initialQuadrixPiece;
 const panel = document.getElementById('control-panel')!;
 if (!evalMode && isMobileViewport()) {
@@ -235,6 +278,9 @@ if (!evalMode && isMobileViewport()) {
 function getCameraMobileFramingOpts(): { targetOffsetY: number; distScale: number } {
   if (evalMode || !isMobileViewport()) return { targetOffsetY: 0, distScale: 1 };
   const isOpen = !panel.classList.contains('collapsed');
+  if (activeChar.id === 'quadrix-board') {
+    return isOpen ? { targetOffsetY: -0.34, distScale: 0.96 } : { targetOffsetY: 0.02, distScale: 0.64 };
+  }
   return isOpen ? { targetOffsetY: -0.32, distScale: 1.38 } : { targetOffsetY: 0.04, distScale: 1 };
 }
 
@@ -270,6 +316,10 @@ const refImgQuadrix = document.getElementById('ref-img-quadrix') as HTMLImageEle
 let refsLoaded = false;
 
 function openAboutModal() {
+  if (activeChar.id === 'quadrix-board' && quadrixBoardBuilt.engine.getStatus() === 'playing') {
+    quadrixBoardBuilt.engine.pause();
+    quadrixBoardBuilt.syncVisuals(true);
+  }
   if (!refsLoaded) {
     const baseUrl = import.meta.env.BASE_URL.endsWith('/')
       ? import.meta.env.BASE_URL
@@ -383,7 +433,9 @@ function populateJointSelect() {
         ? activeQuadrixPiece === 'all'
           ? 'quadrix-piece-t'
           : `quadrix-piece-${activeQuadrixPiece}`
-        : 'helmet';
+        : activeChar.id === 'quadrix-board'
+          ? 'quadrix-board-cabinet'
+          : 'helmet';
   selectedJointId = jointList.some((j) => j.id === preferred) ? preferred : (jointList[0]?.id ?? '');
   jointSelect.value = selectedJointId;
 }
@@ -665,7 +717,9 @@ function buildPartsManifest() {
       ? 'luna-root'
       : activeChar.id === 'quadrix'
         ? 'quadrix-root'
-        : 'root';
+        : activeChar.id === 'quadrix-board'
+          ? 'quadrix-board-root'
+          : 'root';
   const parts = Object.entries(activeChar.runtime.nodes)
     .filter(([id, node]) => id !== rootKey && isObjectChainVisible(node))
     .map(([id, node]) => {
@@ -690,7 +744,9 @@ function buildPartsManifest() {
           ? activeQuadrixPiece === 'all'
             ? 'quadrix-tetromino-set'
             : `quadrix-piece-${activeQuadrixPiece}`
-          : 'scout-explorer-robot',
+          : activeChar.id === 'quadrix-board'
+            ? 'quadrix-playable-board'
+            : 'scout-explorer-robot',
     parts,
     unnamedMeshes: 0,
     integralMeshes: st.meshCount,
@@ -735,9 +791,34 @@ document.getElementById('export-glb')!.addEventListener('click', () => {
 });
 
 // ==================== CHARACTER SWITCHER ====================
+function syncTetrisHudFromSnapshot(snap: TetrisSnapshot) {
+  tetrisScoreEl.textContent = snap.score.toLocaleString('tr-TR');
+  tetrisLevelEl.textContent = String(snap.level);
+  tetrisLinesEl.textContent = String(snap.lines);
+  tetrisStatusEl.dataset.state = snap.status;
+  if (snap.status === 'playing') {
+    tetrisStatusEl.textContent = 'Oynanıyor';
+    tetrisToggleBtn.textContent = '⏸ Duraklat';
+  } else if (snap.status === 'paused') {
+    tetrisStatusEl.textContent = 'Duraklatıldı';
+    tetrisToggleBtn.textContent = '▶ Devam Et';
+  } else if (snap.status === 'gameover') {
+    tetrisStatusEl.textContent = 'Oyun Bitti';
+    tetrisToggleBtn.textContent = '▶ Tekrar Oyna';
+  } else {
+    tetrisStatusEl.textContent = 'Hazır';
+    tetrisToggleBtn.textContent = '▶ Başlat';
+  }
+}
+
+quadrixBoardBuilt.setOnStateChange(syncTetrisHudFromSnapshot);
+
 function syncQuadrixSubbarUI() {
   const isQuadrix = activeChar.id === 'quadrix';
+  const isBoard = activeChar.id === 'quadrix-board';
   quadrixSubbar.hidden = !isQuadrix;
+  tetrisHud.hidden = !isBoard;
+  tetrisTouchPad.hidden = !isBoard;
   qpieceButtons.forEach((b) => b.classList.toggle('active', b.dataset.qpiece === activeQuadrixPiece));
   if (isQuadrix) {
     charTitleEl.textContent =
@@ -842,13 +923,97 @@ function switchCharacter(id: CharacterId, opts?: { pose?: PosePreset }) {
     if (opts?.pose) syncCharacterUI({ pose: opts.pose });
     return;
   }
+  if (activeChar.id === 'quadrix-board' && quadrixBoardBuilt.engine.getStatus() === 'playing') {
+    quadrixBoardBuilt.engine.pause();
+    quadrixBoardBuilt.syncVisuals(true);
+  }
   transformControls.detach();
   gizmoHelper.visible = false;
   scene.remove(activeChar.root);
   activeChar = nextEntry;
   scene.add(activeChar.root);
+  if (activeChar.id === 'quadrix-board' && !evalMode) {
+    activeView = 'front';
+    setActiveCamButton('front');
+  }
   syncCharacterUI({ pose: opts?.pose });
 }
+
+// ==================== TETRIS PLAYABLE CONTROLS ====================
+function triggerTetrisAction(act: string) {
+  const eng = quadrixBoardBuilt.engine;
+  if (eng.getStatus() === 'ready' && act !== 'pause') {
+    eng.start();
+  }
+  if (act === 'left') eng.move(-1);
+  else if (act === 'right') eng.move(1);
+  else if (act === 'soft') eng.softDrop();
+  else if (act === 'drop') eng.hardDrop();
+  else if (act === 'rotcw') eng.rotate(1);
+  else if (act === 'rotccw') eng.rotate(-1);
+  else if (act === 'hold') eng.hold();
+  quadrixBoardBuilt.syncVisuals(true);
+}
+
+tetrisToggleBtn.addEventListener('click', () => {
+  quadrixBoardBuilt.engine.toggleStartPause();
+  quadrixBoardBuilt.syncVisuals(true);
+});
+
+tetrisRestartBtn.addEventListener('click', () => {
+  quadrixBoardBuilt.engine.restart();
+  quadrixBoardBuilt.syncVisuals(true);
+});
+
+tpadButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const act = btn.dataset.tact;
+    if (act) triggerTetrisAction(act);
+  });
+});
+
+window.addEventListener('keydown', (ev) => {
+  if (activeChar.id !== 'quadrix-board' || !aboutModal.hidden) return;
+  const tag = (ev.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+  const code = ev.code;
+  if (code === 'ArrowLeft' || code === 'KeyA') {
+    ev.preventDefault();
+    triggerTetrisAction('left');
+  } else if (code === 'ArrowRight' || code === 'KeyD') {
+    ev.preventDefault();
+    triggerTetrisAction('right');
+  } else if (code === 'ArrowDown' || code === 'KeyS') {
+    ev.preventDefault();
+    triggerTetrisAction('soft');
+  } else if (code === 'ArrowUp' || code === 'KeyX' || code === 'KeyW') {
+    ev.preventDefault();
+    triggerTetrisAction('rotcw');
+  } else if (code === 'KeyZ') {
+    ev.preventDefault();
+    triggerTetrisAction('rotccw');
+  } else if (code === 'Space') {
+    ev.preventDefault();
+    if (quadrixBoardBuilt.engine.getStatus() === 'ready') {
+      quadrixBoardBuilt.engine.start();
+      quadrixBoardBuilt.syncVisuals(true);
+    } else {
+      triggerTetrisAction('drop');
+    }
+  } else if (code === 'KeyC' || code === 'ShiftLeft' || code === 'ShiftRight') {
+    ev.preventDefault();
+    triggerTetrisAction('hold');
+  } else if (code === 'KeyP') {
+    ev.preventDefault();
+    quadrixBoardBuilt.engine.toggleStartPause();
+    quadrixBoardBuilt.syncVisuals(true);
+  } else if (code === 'KeyR') {
+    ev.preventDefault();
+    quadrixBoardBuilt.engine.restart();
+    quadrixBoardBuilt.syncVisuals(true);
+  }
+});
 
 charButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -900,6 +1065,37 @@ syncCharacterUI({ pose: initialPoseParam });
   exportPartsManifest: buildPartsManifest,
   getStats: computeStats,
   getJointNames: () => Object.keys(activeChar.runtime.joints),
+  tetris: {
+    start: () => {
+      quadrixBoardBuilt.engine.start();
+      quadrixBoardBuilt.syncVisuals(true);
+    },
+    pause: () => {
+      quadrixBoardBuilt.engine.pause();
+      quadrixBoardBuilt.syncVisuals(true);
+    },
+    restart: () => {
+      quadrixBoardBuilt.engine.restart();
+      quadrixBoardBuilt.syncVisuals(true);
+    },
+    move: (dx: -1 | 1) => {
+      quadrixBoardBuilt.engine.move(dx);
+      quadrixBoardBuilt.syncVisuals(true);
+    },
+    rotate: (dir: 1 | -1) => {
+      quadrixBoardBuilt.engine.rotate(dir);
+      quadrixBoardBuilt.syncVisuals(true);
+    },
+    hardDrop: () => {
+      quadrixBoardBuilt.engine.hardDrop();
+      quadrixBoardBuilt.syncVisuals(true);
+    },
+    hold: () => {
+      quadrixBoardBuilt.engine.hold();
+      quadrixBoardBuilt.syncVisuals(true);
+    },
+    getState: () => quadrixBoardBuilt.engine.getSnapshot(),
+  },
 };
 
 // Render loop using THREE.Timer (r186 standard)

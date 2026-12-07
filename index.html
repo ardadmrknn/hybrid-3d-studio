@@ -24,9 +24,10 @@
         <h1 id="char-title">Scout Explorer Robot 3B</h1>
       </div>
       <div class="char-switcher" role="group" aria-label="Karakter Seçimi">
-        <button data-char="robot" class="char-btn active">🤖 Scout Robot</button>
+        <button data-char="robot" class="char-btn active">🤖 Robot</button>
         <button data-char="luna" class="char-btn">🌙 Luna</button>
-        <button data-char="quadrix" class="char-btn">🧩 Quadrix</button>
+        <button data-char="quadrix" class="char-btn">🧩 Parçalar</button>
+        <button data-char="quadrix-board" class="char-btn">🎮 Tahta</button>
       </div>
       <div class="cam-pills">
         <button data-cam="front" class="pill">Ön<span class="cam-axis"> (+Z)</span></button>
@@ -49,6 +50,16 @@
           <button data-qpiece="l" class="qpiece-btn" style="--piece-color:#FFA500">L</button>
           <button data-qpiece="o" class="qpiece-btn" style="--piece-color:#FFC828">O</button>
           <button data-qpiece="i" class="qpiece-btn" style="--piece-color:#00FFDD">I</button>
+        </div>
+      </div>
+      <div class="tetris-hud" id="tetris-hud" role="region" aria-label="Quadrix Oyun Kontrolleri" hidden>
+        <div class="tetris-bar">
+          <button id="tetris-toggle-btn" class="primary-btn tetris-act-btn" type="button">▶ Başlat</button>
+          <button id="tetris-restart-btn" class="chip tetris-act-btn" type="button">↻ Yeniden</button>
+          <span class="tetris-stat">Skor <strong id="tetris-score">0</strong></span>
+          <span class="tetris-stat">Seviye <strong id="tetris-level">1</strong></span>
+          <span class="tetris-stat">Satır <strong id="tetris-lines">0</strong></span>
+          <span class="tetris-status" id="tetris-status">Hazır</span>
         </div>
       </div>
     </header>
@@ -210,6 +221,19 @@
           <span><strong>Kontroller:</strong> Sol tık döndür · Sağ tık kaydır · Tekerlek yakınlaştır · Parçaya tıkla = eklem seç</span>
         </div>
       </div>
+    </div>
+
+    <div class="tetris-touch-pad" id="tetris-touch-pad" role="group" aria-label="Tetris Oyun Tuşları" hidden>
+      <div class="tpad-row">
+        <button data-tact="left" class="tpad-btn" type="button" title="Sola (←)">◀</button>
+        <button data-tact="soft" class="tpad-btn" type="button" title="Yumuşak İndir (↓)">▼</button>
+        <button data-tact="right" class="tpad-btn" type="button" title="Sağa (→)">▶</button>
+        <button data-tact="rotccw" class="tpad-btn" type="button" title="Sola Döndür (Z)">↺</button>
+        <button data-tact="rotcw" class="tpad-btn" type="button" title="Sağa Döndür (↑ / X)">↻</button>
+        <button data-tact="drop" class="tpad-btn tpad-primary" type="button" title="Hard Drop (Space)">⤓ Drop</button>
+        <button data-tact="hold" class="tpad-btn" type="button" title="Sakla (C)">Hold</button>
+      </div>
+      <span class="tpad-hint">←/→ Hareket · ↑/Z Döndür · ↓ İndir · Space Drop · C Hold · P Duraklat · R Restart</span>
     </div>
 
     <div class="mobile-dock" id="mobile-dock">

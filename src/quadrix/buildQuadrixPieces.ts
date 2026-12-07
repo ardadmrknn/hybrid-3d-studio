@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type {
   AnimationClipId,
   CharacterAnimator,
@@ -14,145 +13,11 @@ import {
   type QuadrixFilterId,
   type QuadrixPieceKey,
 } from './materials.ts';
+import { createSharedUnitGeometries } from './unitCellGeometry.ts';
 
 const CELL_PITCH = 0.1615;
 const CELL_SIZE = 0.158;
 const CELL_BEVEL = 0.010; // ~6.3% planar 45° chamfer (matches reference sheets)
-
-interface SharedUnitGeometries {
-  glassShell: THREE.BufferGeometry;
-  smokedCore: THREE.BufferGeometry;
-  neonFrameLoops: THREE.BufferGeometry;
-  seamBar: THREE.BufferGeometry;
-  dispose: () => void;
-}
-
-/**
- * Applies tri-planar normalized [0..1] box UVs so face textures align evenly
- * across all 6 faces and crisp 45° bevels.
- */
-function applyBoxNormalizedUvs(geo: THREE.BufferGeometry, halfExtent: number): void {
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const norm = geo.attributes.normal as THREE.BufferAttribute;
-  const span = Math.max(1e-5, halfExtent * 2);
-  const uvArr = new Float32Array(pos.count * 2);
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const nx = Math.abs(norm.getX(i));
-    const ny = Math.abs(norm.getY(i));
-    const nz = Math.abs(norm.getZ(i));
-
-    let u = 0.5;
-    let v = 0.5;
-    if (ny >= nx && ny >= nz) {
-      u = (x + halfExtent) / span;
-      v = (z + halfExtent) / span;
-    } else if (nx >= ny && nx >= nz) {
-      u = (z + halfExtent) / span;
-      v = (y + halfExtent) / span;
-    } else {
-      u = (x + halfExtent) / span;
-      v = (y + halfExtent) / span;
-    }
-    uvArr[i * 2] = THREE.MathUtils.clamp(u, 0, 1);
-    uvArr[i * 2 + 1] = THREE.MathUtils.clamp(v, 0, 1);
-  }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
-}
-
-/**
- * Builds crisp single-segment 45° chamfered shell, smoked core, seam bar,
- * and merged 6-face square neon rim frames once for all 20 cells.
- */
-function createSharedUnitGeometries(): SharedUnitGeometries {
-  // Octagon profile + 1-segment bevel creates true 3-axis 45° chamfers on all 12 edges & 8 corners
-  const innerSpan = CELL_SIZE - CELL_BEVEL * 2;
-  const h = innerSpan * 0.5;
-  const c = CELL_BEVEL * 0.92;
-  const shape = new THREE.Shape();
-  shape.moveTo(-h + c, -h);
-  shape.lineTo(h - c, -h);
-  shape.lineTo(h, -h + c);
-  shape.lineTo(h, h - c);
-  shape.lineTo(h - c, h);
-  shape.lineTo(-h + c, h);
-  shape.lineTo(-h, h - c);
-  shape.lineTo(-h, -h + c);
-  shape.closePath();
-
-  const extruded = new THREE.ExtrudeGeometry(shape, {
-    steps: 1,
-    depth: innerSpan,
-    bevelEnabled: true,
-    bevelThickness: CELL_BEVEL,
-    bevelSize: CELL_BEVEL,
-    bevelSegments: 1,
-    curveSegments: 1,
-  });
-  extruded.center();
-  const nonIndexed = extruded.toNonIndexed();
-  extruded.dispose();
-  nonIndexed.computeVertexNormals();
-  applyBoxNormalizedUvs(nonIndexed, CELL_SIZE * 0.5);
-
-  const smokedCore = new THREE.BoxGeometry(CELL_SIZE * 0.85, CELL_SIZE * 0.85, CELL_SIZE * 0.85);
-  const seamBar = new THREE.BoxGeometry(1, 1, 1);
-
-  // Merge all 6 faces' thin crisp square neon filaments into 1 draw call per cell
-  const loopSize = CELL_SIZE * 0.75;
-  const stroke = 0.0028;
-  const depth = 0.0024;
-  const faceDist = CELL_SIZE * 0.5 - 0.0005;
-  const halfLoop = loopSize * 0.5;
-  const loopParts: THREE.BufferGeometry[] = [];
-
-  const addFaceLoop = (quat: THREE.Quaternion, normalOffset: THREE.Vector3) => {
-    const hLen = loopSize + stroke;
-    const vLen = Math.max(0.01, loopSize - stroke);
-    const defs: [number, number, number, number][] = [
-      [0, halfLoop, hLen, stroke],
-      [0, -halfLoop, hLen, stroke],
-      [-halfLoop, 0, stroke, vLen],
-      [halfLoop, 0, stroke, vLen],
-    ];
-    for (const [lx, ly, w, h] of defs) {
-      const bar = new THREE.BoxGeometry(w, h, depth);
-      bar.translate(lx, ly, 0);
-      bar.applyQuaternion(quat);
-      bar.translate(normalOffset.x, normalOffset.y, normalOffset.z);
-      loopParts.push(bar);
-    }
-  };
-
-  addFaceLoop(new THREE.Quaternion(), new THREE.Vector3(0, 0, faceDist));
-  addFaceLoop(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), new THREE.Vector3(0, 0, -faceDist));
-  addFaceLoop(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(faceDist, 0, 0));
-  addFaceLoop(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2), new THREE.Vector3(-faceDist, 0, 0));
-  addFaceLoop(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), new THREE.Vector3(0, faceDist, 0));
-  addFaceLoop(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2), new THREE.Vector3(0, -faceDist, 0));
-
-  const neonFrameLoops = mergeGeometries(loopParts, false);
-  for (const p of loopParts) p.dispose();
-  if (!neonFrameLoops) {
-    throw new Error('Failed to merge Quadrix neon frame loop geometry');
-  }
-
-  return {
-    glassShell: nonIndexed,
-    smokedCore,
-    neonFrameLoops,
-    seamBar,
-    dispose: () => {
-      nonIndexed.dispose();
-      smokedCore.dispose();
-      neonFrameLoops.dispose();
-      seamBar.dispose();
-    },
-  };
-}
 
 interface PieceTransformPose {
   pos: [number, number, number];
@@ -198,7 +63,7 @@ export function createQuadrixPiecesModel(opts?: {
   let neonPulseEnabled = true;
 
   const mats = createQuadrixMaterialSet(Boolean(opts?.wireframe));
-  const geos = createSharedUnitGeometries();
+  const geos = createSharedUnitGeometries(CELL_SIZE, CELL_BEVEL);
 
   const root = new THREE.Group();
   root.name = 'quadrix-root';

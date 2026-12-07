@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 
 export type QuadrixPieceKey = 't' | 'j' | 'l' | 'o' | 'i';
+export type QuadrixTetrominoKey = QuadrixPieceKey | 's' | 'z';
 export type QuadrixFilterId = 'all' | QuadrixPieceKey;
 
 export interface QuadrixPieceColorSpec {
-  key: QuadrixPieceKey;
+  key: QuadrixTetrominoKey;
   label: string;
   titleTr: string;
   hex: string;
@@ -96,6 +97,44 @@ export const QUADRIX_PIECE_SPECS: Record<QuadrixPieceKey, QuadrixPieceColorSpec>
   },
 };
 
+export const QUADRIX_EXTRA_PLAYABLE_SPECS: Record<'s' | 'z', QuadrixPieceColorSpec> = {
+  s: {
+    key: 's',
+    label: 'S',
+    titleTr: 'S Parçası (Yeşil Neon)',
+    hex: '#50FF64',
+    edgeHex: '#24cf3c',
+    coreHex: '#0a2610',
+    rimHex: '#c6ffcb',
+    gridCells: [
+      [-1, 0],
+      [0, 0],
+      [0, 1],
+      [1, 1],
+    ],
+  },
+  z: {
+    key: 'z',
+    label: 'Z',
+    titleTr: 'Z Parçası (Kırmızı Neon)',
+    hex: '#FF3250',
+    edgeHex: '#d61c3a',
+    coreHex: '#2b0910',
+    rimHex: '#ffb8c4',
+    gridCells: [
+      [-1, 1],
+      [0, 1],
+      [0, 0],
+      [1, 0],
+    ],
+  },
+};
+
+export const ALL_TETROMINO_SPECS: Record<QuadrixTetrominoKey, QuadrixPieceColorSpec> = {
+  ...QUADRIX_PIECE_SPECS,
+  ...QUADRIX_EXTRA_PLAYABLE_SPECS,
+};
+
 export interface QuadrixPieceMaterialBundle {
   outerShell: THREE.MeshPhysicalMaterial;
   smokedCore: THREE.MeshPhysicalMaterial;
@@ -105,7 +144,7 @@ export interface QuadrixPieceMaterialBundle {
 
 export interface QuadrixMaterialSet {
   seamCollar: THREE.MeshStandardMaterial;
-  pieces: Record<QuadrixPieceKey, QuadrixPieceMaterialBundle>;
+  pieces: Record<QuadrixTetrominoKey, QuadrixPieceMaterialBundle>;
   all: THREE.Material[];
   textures: THREE.Texture[];
   dispose: () => void;
@@ -210,9 +249,9 @@ export function createQuadrixMaterialSet(wireframe = false): QuadrixMaterialSet 
   });
   all.push(seamCollar);
 
-  const pieces = {} as Record<QuadrixPieceKey, QuadrixPieceMaterialBundle>;
-  (Object.keys(QUADRIX_PIECE_SPECS) as QuadrixPieceKey[]).forEach((key) => {
-    const spec = QUADRIX_PIECE_SPECS[key];
+  const pieces = {} as Record<QuadrixTetrominoKey, QuadrixPieceMaterialBundle>;
+  (Object.keys(ALL_TETROMINO_SPECS) as QuadrixTetrominoKey[]).forEach((key) => {
+    const spec = ALL_TETROMINO_SPECS[key];
     const faceMap = createLitTechFaceTexture(spec.edgeHex, spec.coreHex);
     textures.push(faceMap);
 
