@@ -1124,7 +1124,22 @@ qpieceButtons.forEach((btn) => {
   });
 });
 
-// Initialize starting character
+corvetteBuilt.setOnModelLoaded(() => {
+  attachPivotMarkers(corvetteEntry);
+  if (activeChar.id === 'corvette') {
+    applyPivotVisibility(optPivots.checked);
+    applyWireframeState(optWire.checked);
+    populateJointSelect();
+    updateStatsUI();
+    renderer.render(scene, camera);
+  }
+  syncCorvetteHudFromState(corvetteBuilt.getInteractiveState());
+});
+
+// Initialize starting character (wait for GLB when opening Corvette directly)
+if (initialCharParam === 'corvette') {
+  await corvetteBuilt.ready;
+}
 syncCharacterUI({ pose: initialPoseParam });
 
 // Expose deterministic inspection API
@@ -1192,6 +1207,7 @@ syncCharacterUI({ pose: initialPoseParam });
     getState: () => quadrixBoardBuilt.engine.getSnapshot(),
   },
   corvette: {
+    waitForReady: () => corvetteBuilt.ready,
     toggle: (part: CorvettePartToggle) => {
       corvetteBuilt.togglePart(part);
       for (let i = 0; i < 40; i++) corvetteBuilt.animator.update(0.05, i * 0.05);
