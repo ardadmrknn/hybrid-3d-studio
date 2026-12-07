@@ -16,6 +16,8 @@ dist/
 /robo_*.png
 /luna/
 /quadrix/
+/art_src/
+/.studio/
 
 *-sculpt-spec.json
 *assessment*.json
