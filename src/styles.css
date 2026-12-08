@@ -17,6 +17,13 @@ body[data-theme='luna'] {
   --badge-fg: #ebd0a6;
 }
 
+body[data-theme='kitsune'] {
+  --accent: #d9383a;
+  --accent-soft: rgba(217, 56, 58, 0.22);
+  --accent-border: rgba(224, 178, 76, 0.65);
+  --badge-fg: #f3c86b;
+}
+
 body[data-theme='quadrix'],
 body[data-theme='quadrix-board'] {
   --accent: #00e5c8;
@@ -119,7 +126,8 @@ body {
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
-  padding: 6px 12px;
+  padding: 6px 9px;
+  white-space: nowrap;
   border-radius: 8px;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
@@ -438,7 +446,7 @@ body.eval-mode .tetris-touch-pad {
 
 .panel {
   position: fixed;
-  top: 68px;
+  top: var(--panel-top, 68px);
   right: 14px;
   bottom: 14px;
   width: 318px;
@@ -448,14 +456,6 @@ body.eval-mode .tetris-touch-pad {
   gap: 10px;
   z-index: 15;
   padding-right: 2px;
-}
-
-@media (min-width: 769px) {
-  body[data-theme='quadrix'] .panel,
-  body[data-theme='quadrix-board'] .panel,
-  body[data-theme='corvette'] .panel {
-    top: 114px;
-  }
 }
 
 .panel.collapsed {
@@ -807,14 +807,14 @@ body.eval-mode .mobile-dock {
   .char-switcher {
     grid-area: switcher;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     padding: 3px;
     gap: 3px;
   }
 
   .char-btn {
     padding: 6px 2px;
-    font-size: 9.5px;
+    font-size: 9px;
     text-align: center;
     white-space: nowrap;
     overflow: hidden;

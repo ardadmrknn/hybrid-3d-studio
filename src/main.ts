@@ -8,6 +8,7 @@ import {
 } from './robot/buildScoutRobot.ts';
 import { createScoutRobotAnimator } from './robot/animations.ts';
 import { createLocalMeshLunaModel } from './luna/buildLocalMeshLuna.ts';
+import { createLocalMeshKitsuneModel } from './kitsune/buildLocalMeshKitsune.ts';
 import { createQuadrixPiecesModel } from './quadrix/buildQuadrixPieces.ts';
 import { createQuadrixBoardModel } from './quadrix/buildQuadrixBoard.ts';
 import {
@@ -33,16 +34,10 @@ if (evalMode) {
 }
 
 const rawCharParam = params.get('char');
-const initialCharParam: CharacterId =
-  rawCharParam === 'luna'
-    ? 'luna'
-    : rawCharParam === 'quadrix'
-      ? 'quadrix'
-      : rawCharParam === 'quadrix-board'
-        ? 'quadrix-board'
-        : rawCharParam === 'corvette'
-          ? 'corvette'
-          : 'robot';
+const validCharIds: readonly CharacterId[] = ['robot', 'luna', 'kitsune', 'quadrix', 'quadrix-board', 'corvette'];
+const initialCharParam: CharacterId = validCharIds.includes(rawCharParam as CharacterId)
+  ? (rawCharParam as CharacterId)
+  : 'robot';
 const rawPieceParam = params.get('piece');
 const validQuadrixFilters: readonly QuadrixFilterId[] = ['all', 't', 'j', 'l', 'o', 'i'];
 const initialQuadrixPiece: QuadrixFilterId = validQuadrixFilters.includes(rawPieceParam as QuadrixFilterId)
@@ -149,6 +144,33 @@ const lunaEntry: CharacterEntry = {
 };
 attachPivotMarkers(lunaEntry);
 
+const kitsuneBuilt = createLocalMeshKitsuneModel({
+  initialPose: initialPoseParam,
+});
+
+const kitsuneEntry: CharacterEntry = {
+  id: 'kitsune',
+  label: 'Kitsune-09 — Flow + LocalMesh 3B',
+  badge: 'Kitsune-09 Cyber-Ronin 3B',
+  root: kitsuneBuilt.root,
+  runtime: kitsuneBuilt.runtime,
+  animator: kitsuneBuilt.animator,
+  cameraFraming: { targetY: 0.54, dist: 2.24, heroPos: [1.32, 0.78, 1.72] },
+  contactShadowConfig: {
+    positions: [
+      [0.038, 0.001, 0.005],
+      [-0.038, 0.001, 0.005],
+    ],
+    size: [0.14, 0.18],
+  },
+  specialToggle: {
+    key: 'turntable',
+    label: 'Yumuşak Turntable Dönüşü',
+    defaultChecked: false,
+  },
+};
+attachPivotMarkers(kitsuneEntry);
+
 const quadrixBuilt = createQuadrixPiecesModel({
   initialPose: initialPoseParam,
   initialFilter: initialQuadrixPiece,
@@ -244,6 +266,7 @@ attachPivotMarkers(corvetteEntry);
 const characters: Record<CharacterId, CharacterEntry> = {
   robot: robotEntry,
   luna: lunaEntry,
+  kitsune: kitsuneEntry,
   quadrix: quadrixEntry,
   'quadrix-board': quadrixBoardEntry,
   corvette: corvetteEntry,
@@ -252,6 +275,7 @@ const characters: Record<CharacterId, CharacterEntry> = {
 const specialOptionState: Record<CharacterId, boolean> = {
   robot: true,
   luna: false,
+  kitsune: false,
   quadrix: true,
   'quadrix-board': true,
   corvette: true,
@@ -353,6 +377,7 @@ document.getElementById('close-panel-mobile')!.addEventListener('click', () => {
 const aboutModal = document.getElementById('about-modal')!;
 const refImgRobot = document.getElementById('ref-img-robot') as HTMLImageElement;
 const refImgLuna = document.getElementById('ref-img-luna') as HTMLImageElement;
+const refImgKitsune = document.getElementById('ref-img-kitsune') as HTMLImageElement;
 const refImgQuadrix = document.getElementById('ref-img-quadrix') as HTMLImageElement;
 const refImgCorvette = document.getElementById('ref-img-corvette') as HTMLImageElement;
 let refsLoaded = false;
@@ -368,6 +393,7 @@ function openAboutModal() {
       : `${import.meta.env.BASE_URL}/`;
     refImgRobot.src = `${baseUrl}refs/robot-views.webp`;
     refImgLuna.src = `${baseUrl}refs/luna-views.webp`;
+    refImgKitsune.src = `${baseUrl}refs/kitsune-views.webp`;
     refImgQuadrix.src = `${baseUrl}refs/quadrix-views.webp`;
     refImgCorvette.src = `${baseUrl}refs/corvette-views.webp`;
     refsLoaded = true;
@@ -472,15 +498,17 @@ function populateJointSelect() {
   const preferred =
     activeChar.id === 'luna'
       ? 'luna-body'
-      : activeChar.id === 'quadrix'
-        ? activeQuadrixPiece === 'all'
-          ? 'quadrix-piece-t'
-          : `quadrix-piece-${activeQuadrixPiece}`
-        : activeChar.id === 'quadrix-board'
-          ? 'quadrix-board-cabinet'
-          : activeChar.id === 'corvette'
-            ? 'corvette-door-l'
-            : 'helmet';
+      : activeChar.id === 'kitsune'
+        ? 'kitsune-body'
+        : activeChar.id === 'quadrix'
+          ? activeQuadrixPiece === 'all'
+            ? 'quadrix-piece-t'
+            : `quadrix-piece-${activeQuadrixPiece}`
+          : activeChar.id === 'quadrix-board'
+            ? 'quadrix-board-cabinet'
+            : activeChar.id === 'corvette'
+              ? 'corvette-door-l'
+              : 'helmet';
   selectedJointId = jointList.some((j) => j.id === preferred) ? preferred : (jointList[0]?.id ?? '');
   jointSelect.value = selectedJointId;
 }
@@ -758,16 +786,15 @@ function updateStatsUI() {
 
 function buildPartsManifest() {
   const st = computeStats();
-  const rootKey =
-    activeChar.id === 'luna'
-      ? 'luna-root'
-      : activeChar.id === 'quadrix'
-        ? 'quadrix-root'
-        : activeChar.id === 'quadrix-board'
-          ? 'quadrix-board-root'
-          : activeChar.id === 'corvette'
-            ? 'corvette-root'
-            : 'root';
+  const rootKeyByChar: Record<CharacterId, string> = {
+    robot: 'root',
+    luna: 'luna-root',
+    kitsune: 'kitsune-root',
+    quadrix: 'quadrix-root',
+    'quadrix-board': 'quadrix-board-root',
+    corvette: 'corvette-root',
+  };
+  const rootKey = rootKeyByChar[activeChar.id];
   const parts = Object.entries(activeChar.runtime.nodes)
     .filter(([id, node]) => id !== rootKey && isObjectChainVisible(node))
     .map(([id, node]) => {
@@ -784,19 +811,16 @@ function buildPartsManifest() {
       });
       return { name: id, kind: 'part', module: id, triangles: Math.round(triangles) };
     });
+  const modelSlugByChar: Record<CharacterId, string> = {
+    robot: 'scout-explorer-robot',
+    luna: 'luna-character',
+    kitsune: 'kitsune-09-cyber-ronin',
+    quadrix: activeQuadrixPiece === 'all' ? 'quadrix-tetromino-set' : `quadrix-piece-${activeQuadrixPiece}`,
+    'quadrix-board': 'quadrix-playable-board',
+    corvette: 'corvette-eray-2024',
+  };
   return {
-    model:
-      activeChar.id === 'luna'
-        ? 'luna-character'
-        : activeChar.id === 'quadrix'
-          ? activeQuadrixPiece === 'all'
-            ? 'quadrix-tetromino-set'
-            : `quadrix-piece-${activeQuadrixPiece}`
-          : activeChar.id === 'quadrix-board'
-            ? 'quadrix-playable-board'
-            : activeChar.id === 'corvette'
-              ? 'corvette-eray-2024'
-              : 'scout-explorer-robot',
+    model: modelSlugByChar[activeChar.id],
     parts,
     unnamedMeshes: 0,
     integralMeshes: st.meshCount,
@@ -1136,9 +1160,9 @@ corvetteBuilt.setOnModelLoaded(() => {
   syncCorvetteHudFromState(corvetteBuilt.getInteractiveState());
 });
 
-lunaBuilt.setOnModelLoaded(() => {
-  attachPivotMarkers(lunaEntry);
-  if (activeChar.id === 'luna') {
+const refreshOnGlbReady = (entry: CharacterEntry) => {
+  attachPivotMarkers(entry);
+  if (activeChar.id === entry.id) {
     pickableMeshes = getActivePickables();
     applyPivotVisibility(optPivots.checked);
     applyWireframeState(optWire.checked);
@@ -1146,13 +1170,18 @@ lunaBuilt.setOnModelLoaded(() => {
     updateStatsUI();
     renderer.render(scene, camera);
   }
-});
+};
 
-// Initialize starting character (wait for GLB when opening Corvette or Luna directly)
+lunaBuilt.setOnModelLoaded(() => refreshOnGlbReady(lunaEntry));
+kitsuneBuilt.setOnModelLoaded(() => refreshOnGlbReady(kitsuneEntry));
+
+// Initialize starting character (wait for GLB when opening Corvette, Luna, or Kitsune directly)
 if (initialCharParam === 'corvette') {
   await corvetteBuilt.ready;
 } else if (initialCharParam === 'luna') {
   await lunaBuilt.ready;
+} else if (initialCharParam === 'kitsune') {
+  await kitsuneBuilt.ready;
 }
 syncCharacterUI({ pose: initialPoseParam });
 
@@ -1242,6 +1271,13 @@ syncCharacterUI({ pose: initialPoseParam });
   luna: {
     waitForReady: () => lunaBuilt.ready,
   },
+  kitsune: {
+    waitForReady: () => kitsuneBuilt.ready,
+  },
+  setAnimationPaused: (paused: boolean) => {
+    renderer.setAnimationLoop(paused ? null : animate);
+    if (paused) renderer.render(scene, camera);
+  },
 };
 
 // Render loop using THREE.Timer (r186 standard)
@@ -1266,10 +1302,25 @@ function animate() {
 
 renderer.setAnimationLoop(animate);
 
+const topbarEl = document.querySelector<HTMLElement>('.topbar');
+const syncDesktopPanelTop = () => {
+  if (!topbarEl || isMobileViewport()) {
+    document.documentElement.style.removeProperty('--panel-top');
+    return;
+  }
+  const bottom = Math.ceil(topbarEl.getBoundingClientRect().bottom + 10);
+  document.documentElement.style.setProperty('--panel-top', `${Math.max(68, bottom)}px`);
+};
+syncDesktopPanelTop();
+if (topbarEl && typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(syncDesktopPanelTop).observe(topbarEl);
+}
+
 let lastPortraitMode = camera.aspect < 0.92;
 let lastMobileMode = isMobileViewport();
 
 window.addEventListener('resize', () => {
+  syncDesktopPanelTop();
   const mobileNow = isMobileViewport();
   camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
   camera.updateProjectionMatrix();
