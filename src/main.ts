@@ -499,7 +499,7 @@ function populateJointSelect() {
     activeChar.id === 'luna'
       ? 'luna-body'
       : activeChar.id === 'kitsune'
-        ? 'kitsune-body'
+        ? 'kitsune-head'
         : activeChar.id === 'quadrix'
           ? activeQuadrixPiece === 'all'
             ? 'quadrix-piece-t'
@@ -1273,6 +1273,14 @@ syncCharacterUI({ pose: initialPoseParam });
   },
   kitsune: {
     waitForReady: () => kitsuneBuilt.ready,
+  },
+  previewClipAt: (clip: AnimationClipId, timeSec: number) => {
+    manualMode = false;
+    activeClip = clip;
+    activeChar.animator.playClip(clip);
+    activeChar.animator.update(timeSec, timeSec);
+    setActiveAnimButton(clip);
+    renderer.render(scene, camera);
   },
   setAnimationPaused: (paused: boolean) => {
     renderer.setAnimationLoop(paused ? null : animate);
