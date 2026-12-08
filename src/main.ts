@@ -7,7 +7,7 @@ import {
   type ScoutRobotRuntime,
 } from './robot/buildScoutRobot.ts';
 import { createScoutRobotAnimator } from './robot/animations.ts';
-import { createLowPolyLunaModel } from './luna/buildLowPolyLuna.ts';
+import { createLocalMeshLunaModel } from './luna/buildLocalMeshLuna.ts';
 import { createQuadrixPiecesModel } from './quadrix/buildQuadrixPieces.ts';
 import { createQuadrixBoardModel } from './quadrix/buildQuadrixBoard.ts';
 import {
@@ -122,18 +122,18 @@ const robotEntry: CharacterEntry = {
 };
 attachPivotMarkers(robotEntry);
 
-const lunaBuilt = createLowPolyLunaModel({
+const lunaBuilt = createLocalMeshLunaModel({
   initialPose: initialPoseParam,
 });
 
 const lunaEntry: CharacterEntry = {
   id: 'luna',
-  label: 'Luna — Low-Poly 3B',
-  badge: 'Luna — Stylized Low-Poly 3B',
+  label: 'Luna — LocalMesh 4-Açı 3B',
+  badge: 'Luna — LocalMesh Pixal3D 3B',
   root: lunaBuilt.root,
   runtime: lunaBuilt.runtime,
   animator: lunaBuilt.animator,
-  cameraFraming: { targetY: 0.5, dist: 1.86, heroPos: [1.10, 0.70, 1.44] },
+  cameraFraming: { targetY: 0.54, dist: 2.24, heroPos: [1.32, 0.78, 1.72] },
   contactShadowConfig: {
     positions: [
       [0.034, 0.001, 0.005],
@@ -142,9 +142,9 @@ const lunaEntry: CharacterEntry = {
     size: [0.13, 0.17],
   },
   specialToggle: {
-    key: 'spring-hair',
-    label: 'Esnek Saç Fiziği',
-    defaultChecked: true,
+    key: 'turntable',
+    label: 'Yumuşak Turntable Dönüşü',
+    defaultChecked: false,
   },
 };
 attachPivotMarkers(lunaEntry);
@@ -251,7 +251,7 @@ const characters: Record<CharacterId, CharacterEntry> = {
 
 const specialOptionState: Record<CharacterId, boolean> = {
   robot: true,
-  luna: true,
+  luna: false,
   quadrix: true,
   'quadrix-board': true,
   corvette: true,
@@ -471,7 +471,7 @@ function populateJointSelect() {
   }
   const preferred =
     activeChar.id === 'luna'
-      ? 'luna-head'
+      ? 'luna-body'
       : activeChar.id === 'quadrix'
         ? activeQuadrixPiece === 'all'
           ? 'quadrix-piece-t'
@@ -1136,9 +1136,23 @@ corvetteBuilt.setOnModelLoaded(() => {
   syncCorvetteHudFromState(corvetteBuilt.getInteractiveState());
 });
 
-// Initialize starting character (wait for GLB when opening Corvette directly)
+lunaBuilt.setOnModelLoaded(() => {
+  attachPivotMarkers(lunaEntry);
+  if (activeChar.id === 'luna') {
+    pickableMeshes = getActivePickables();
+    applyPivotVisibility(optPivots.checked);
+    applyWireframeState(optWire.checked);
+    populateJointSelect();
+    updateStatsUI();
+    renderer.render(scene, camera);
+  }
+});
+
+// Initialize starting character (wait for GLB when opening Corvette or Luna directly)
 if (initialCharParam === 'corvette') {
   await corvetteBuilt.ready;
+} else if (initialCharParam === 'luna') {
+  await lunaBuilt.ready;
 }
 syncCharacterUI({ pose: initialPoseParam });
 
@@ -1225,6 +1239,9 @@ syncCharacterUI({ pose: initialPoseParam });
     },
     getState: () => corvetteBuilt.getInteractiveState(),
   },
+  luna: {
+    waitForReady: () => lunaBuilt.ready,
+  },
 };
 
 // Render loop using THREE.Timer (r186 standard)
@@ -1262,6 +1279,9 @@ window.addEventListener('resize', () => {
 
   const portraitNow = camera.aspect < 0.92;
   if (mobileNow !== lastMobileMode || portraitNow !== lastPortraitMode) {
+    if (!evalMode && mobileNow !== lastMobileMode) {
+      panel.classList.toggle('collapsed', mobileNow);
+    }
     lastMobileMode = mobileNow;
     lastPortraitMode = portraitNow;
     studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
