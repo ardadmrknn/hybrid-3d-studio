@@ -4,6 +4,8 @@ import {
   type LocalMeshCharacterOptions,
 } from '../shared/buildLocalMeshCharacter.ts';
 
+export const kitsuneModelPath = 'models/kitsune-localmesh.glb?v=animated';
+
 export type LocalMeshKitsuneOptions = LocalMeshCharacterOptions;
 export type LocalMeshKitsuneBuiltModel = LocalMeshCharacterBuiltModel;
 
@@ -18,7 +20,7 @@ export function createLocalMeshKitsuneModel(
     {
       idPrefix: 'kitsune',
       displayName: 'Kitsune-09',
-      modelRelPath: 'models/kitsune-localmesh.glb?v=rig-fit',
+      modelRelPath: kitsuneModelPath,
       targetHeight: 0.96,
       roughness: 0.78,
       metalness: 0.04,
