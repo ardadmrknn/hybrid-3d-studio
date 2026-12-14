@@ -671,7 +671,8 @@ def create_master_cage_with_panel_ids(mats):
                 f.material_index = PANEL_HOOD
             elif 14 <= u < 19 and 1 <= v <= 3:
                 f.material_index = PANEL_DOOR
-            elif 20 <= u < 30 and v >= 7:
+            elif 20 <= u < 30 and v >= (7 if u < 22 or u > 28 else 5):
+                # The storage opening flares around the rigid roof and tapers at the nacelles and hinge.
                 f.material_index = PANEL_REAR_HATCH
             else:
                 f.material_index = PANEL_BODY
@@ -1273,7 +1274,7 @@ def build_corvette():
     extract_panel_by_id(master_obj, master_bvh, "corvette-door-skin-r", PANEL_DOOR, lambda c: c.x < 0.0, [mats["paint"]], door_r_pivot, pivot_loc=(-0.915, -0.64, 0.48), solidify=0.012)
     extract_panel_liner_by_id(master_obj, "corvette-door-liner-r", PANEL_DOOR, lambda c: c.x < 0.0, mats["interior"], door_r_pivot, pivot_loc=(-0.915, -0.64, 0.48), normal_offset=-0.044, shrink=0.070, solidify=0.006, flip_normals=True)
 
-    rear_location = Vector((0.0, 2.02, 0.892))
+    rear_location = Vector((0.0, 2.08, 0.798))
     rear_pivot = new_empty("corvette-rear-hatch", chassis, rear_location)
     rear_skin = extract_panel_by_id(master_obj, master_bvh, "corvette-rear-deck-skin", PANEL_REAR_HATCH, None, [mats["paint"]], rear_pivot, pivot_loc=rear_location, solidify=0.012)
     extract_panel_liner_by_id(master_obj, "corvette-rear-deck-liner", PANEL_REAR_HATCH, None, mats["interior"], rear_pivot, pivot_loc=rear_location, normal_offset=-0.018, offset=(0.0, 0.0, -0.004), shrink=0.070, solidify=0.005, flip_normals=True)
@@ -1653,7 +1654,8 @@ def build_corvette():
             nacelle = [list(reversed(row)) for row in nacelle]
         finalize_bmesh_object(f"corvette-nacelle-front-{tag}", build_grid_bmesh(nacelle), mats["paint"], chassis, subsurf_levels=1, solidify_thickness=0.012)
 
-    engine_bay = new_empty("corvette-lt2-engine", chassis, (0.0, 1.22, 0.622))
+    # Leave space for the stowed hardtop above the engine.
+    engine_bay = new_empty("corvette-lt2-engine", chassis, (0.0, 1.22, 0.462))
     make_box("corvette-engine-floor", (0.74, 1.48, 0.04), mats["matte_dark"], engine_bay, (0, 0.04, -0.11), bevel=0.006)
     make_box("corvette-engine-front-wall", (0.72, 0.05, 0.28), mats["interior"], engine_bay, (0, -0.70, 0.02), bevel=0.006)
     make_box("corvette-engine-rear-wall", (0.72, 0.05, 0.28), mats["interior"], engine_bay, (0, 0.76, 0.02), bevel=0.006)

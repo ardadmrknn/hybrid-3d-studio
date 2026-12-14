@@ -5,7 +5,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { createScoutExplorerRobotModel } from './robot/buildScoutRobot.ts';
 import { createScoutRobotAnimator } from './robot/animations.ts';
 import { createLocalMeshLunaModel, lunaModelPath } from './luna/buildLocalMeshLuna.ts';
-import { createLocalMeshKitsuneModel } from './kitsune/buildLocalMeshKitsune.ts';
+import { createLocalMeshKitsuneModel, kitsuneModelPath } from './kitsune/buildLocalMeshKitsune.ts';
 import { createQuadrixPiecesModel } from './quadrix/buildQuadrixPieces.ts';
 import { createQuadrixBoardModel } from './quadrix/buildQuadrixBoard.ts';
 import {
@@ -822,6 +822,9 @@ const pointer = new THREE.Vector2();
 const hoverTag = document.getElementById('hover-tag')!;
 let pickableMeshes: THREE.Mesh[] = Object.values(activeChar.runtime.meshes);
 let hoveredMesh: THREE.Mesh | null = null;
+let pendingHover: PointerEvent | null = null;
+let hoverFrame = 0;
+let lastHoverTime = -Infinity;
 
 function resolveParentJointId(obj: THREE.Object3D): string | null {
   let cur: THREE.Object3D | null = obj;
@@ -868,6 +871,27 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
 
 renderer.domElement.addEventListener('pointermove', (ev) => {
   if (evalMode || ev.pointerType === 'touch') return;
+  pendingHover = ev;
+  if (!hoverFrame) hoverFrame = requestAnimationFrame(updateHover);
+});
+
+renderer.domElement.addEventListener('pointerleave', () => {
+  pendingHover = null;
+  hoveredMesh = null;
+  hoverTag.hidden = true;
+  document.body.style.cursor = 'default';
+});
+
+function updateHover(timestamp: number) {
+  hoverFrame = 0;
+  const ev = pendingHover;
+  if (!ev) return;
+  if (timestamp - lastHoverTime < 1000 / 60) {
+    hoverFrame = requestAnimationFrame(updateHover);
+    return;
+  }
+  pendingHover = null;
+  lastHoverTime = timestamp;
   setPointer(ev);
   raycaster.setFromCamera(pointer, camera);
   const hits = raycaster.intersectObjects(pickableMeshes, false);
@@ -885,7 +909,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
     document.body.style.cursor = 'default';
     hoverTag.hidden = true;
   }
-});
+}
 
 renderer.domElement.addEventListener('pointerup', (ev) => {
   if (evalMode) return;
@@ -1004,36 +1028,49 @@ function getExportTargetObject(): { target: THREE.Object3D; slug: string } {
   return { target: activeChar.root, slug: activeChar.id };
 }
 
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  // Give the browser time to open the URL before releasing the file.
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
 exportManifestBtn.addEventListener('click', () => {
   const { slug } = getExportTargetObject();
   const blob = new Blob([JSON.stringify(buildPartsManifest(), null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${slug}-parts-manifest.json`;
-  a.click();
+  downloadBlob(blob, `${slug}-parts-manifest.json`);
 });
 
 exportGlbBtn.addEventListener('click', () => {
-  if (activeChar.id === 'luna') {
+  const assetPath = activeChar.id === 'luna' ? lunaModelPath : activeChar.id === 'kitsune' ? kitsuneModelPath : null;
+  if (assetPath) {
     const link = document.createElement('a');
-    link.href = `${import.meta.env.BASE_URL}${lunaModelPath}`;
-    link.download = 'luna-3d.glb';
+    link.href = `${import.meta.env.BASE_URL}${assetPath}`;
+    link.download = `${activeChar.id}-3d.glb`;
     link.click();
     return;
   }
-  const { target, slug } = activeChar.id === 'quadrix-board'
-    ? { target: quadrixBoardBuilt.createExportRoot(), slug: 'quadrix-board' }
-    : getExportTargetObject();
-  const animations = activeChar.id === 'robot' ? Object.values(robotAnimator.clips) : [];
+  const selection = getExportTargetObject();
+  let animations: THREE.AnimationClip[] = [];
+  if (activeChar.id === 'corvette') {
+    const model = corvetteBuilt.createAnimatedExport();
+    selection.target = model.target;
+    animations = model.animations;
+  } else if (activeChar.id === 'quadrix-board') {
+    selection.target = quadrixBoardBuilt.createExportRoot();
+    selection.slug = 'quadrix-board';
+  } else if (activeChar.id === 'robot') {
+    animations = Object.values(robotAnimator.clips);
+  }
   const exporter = new GLTFExporter();
   exporter.parse(
-    target,
+    selection.target,
     (result) => {
       const blob = new Blob([result as ArrayBuffer], { type: 'model/gltf-binary' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `${slug}-3d.glb`;
-      a.click();
+      downloadBlob(blob, `${selection.slug}-3d.glb`);
     },
     (err) => console.error('GLB export error:', err),
     { binary: true, animations },
@@ -1163,6 +1200,7 @@ function selectQuadrixPiece(pieceId: QuadrixFilterId) {
 function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
   document.body.dataset.theme = activeChar.id;
   charTitleEl.textContent = activeChar.label;
+  exportGlbBtn.textContent = activeChar.id === 'corvette' ? 'Animasyonlu GLB / Animated GLB' : 'GLB İndir';
   charButtons.forEach((b) => b.classList.toggle('active', b.dataset.char === activeChar.id));
   syncQuadrixSubbarUI();
   syncMobileQuickAnim();
@@ -1234,6 +1272,7 @@ function switchCharacter(id: CharacterId, opts?: { pose?: PosePreset }) {
   }
   transformControls.detach();
   gizmoHelper.visible = false;
+  pendingHover = null;
   scene.remove(activeChar.root);
   activeChar = nextEntry;
   scene.add(activeChar.root);

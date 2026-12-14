@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadOnDemand } from '../shared/loadOnDemand.ts';
+import { createHardtopPose, HATCH_OPEN_ANGLE, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
+import { corvetteExportNodes, createCorvetteExport, type CorvetteRestTransform } from './exportCorvette.ts';
 import type {
   AnimationClipId,
   CharacterAnimator,
@@ -37,11 +39,10 @@ export interface CorvetteBuiltModel {
   getInteractiveState: () => CorvetteInteractiveState;
   setOnStateChange: (cb: (st: CorvetteInteractiveState) => void) => void;
   setOnModelLoaded: (cb: () => void) => void;
+  createAnimatedExport: () => ReturnType<typeof createCorvetteExport>;
 }
 
 const STUDIO_CAR_SCALE = 0.48;
-const ROOF_TRAVEL_SECONDS = 1.65;
-const HATCH_OPEN_ANGLE = THREE.MathUtils.degToRad(-44);
 
 function resolveToggleForMesh(name: string, parentJointName: string | null): {
   toggle?: CorvettePartToggle;
@@ -138,10 +139,12 @@ export function createCorvetteERayModel(opts?: {
   let rearRest = new THREE.Vector3();
   const roofRest = new THREE.Vector3();
   const roofRestRotation = new THREE.Euler();
+  const hardtopPose = createHardtopPose();
   let roofTravel = 0;
   let manualHatchAngle = 0;
   let sideWindows: { node: THREE.Mesh; scaleY: number; sillY: number; restY: number; door: THREE.Object3D }[] = [];
   let explodeFactor = 0;
+  const exportRestTransforms = new Map<string, CorvetteRestTransform>();
 
   const bodyMeta: HitSelectionMeta = {
     partName: 'corvette-body-shell',
@@ -151,21 +154,15 @@ export function createCorvetteERayModel(opts?: {
 
   const syncHardtop = () => {
     const phase = roofTravel;
-    const hatchClearance =
-      THREE.MathUtils.smoothstep(phase, 0, 0.23) * (1 - THREE.MathUtils.smoothstep(phase, 0.81, 1));
-    if (rearHatchPivot) rearHatchPivot.rotation.x = Math.min(manualHatchAngle, HATCH_OPEN_ANGLE * hatchClearance);
+    sampleHardtop(phase, hardtopPose);
+    if (rearHatchPivot) rearHatchPivot.rotation.x = Math.min(manualHatchAngle, hardtopPose.hatchAngle);
 
     if (roofPivot) {
-      const lift = THREE.MathUtils.smoothstep(phase, 0.19, 0.39);
-      const slide = THREE.MathUtils.smoothstep(phase, 0.35, 0.71);
-      const lower = THREE.MathUtils.smoothstep(phase, 0.6, 0.83);
-      roofPivot.position.set(roofRest.x, roofRest.y + 0.20 * lift - 0.54 * lower, roofRest.z - 0.67 * slide);
-      roofPivot.rotation.x = roofRestRotation.x - 0.16 * lift * (1 - lower);
-      // The folded panel is inside the roof storage well once the deck begins to close.
-      roofPivot.visible = phase < 0.81;
+      roofPivot.position.set(roofRest.x, roofRest.y + hardtopPose.lift, roofRest.z + hardtopPose.setback);
+      roofPivot.rotation.x = roofRestRotation.x + hardtopPose.tilt;
     }
 
-    const extension = 1 - THREE.MathUtils.smoothstep(phase, 0, 0.22);
+    const extension = hardtopPose.windowExtension;
     for (const window of sideWindows) {
       const doorDrop = THREE.MathUtils.smoothstep(Math.abs(window.door.rotation.y), 0, 0.13) * 0.036;
       window.node.scale.y = window.scaleY * Math.max(extension, 0.001);
@@ -223,7 +220,7 @@ export function createCorvetteERayModel(opts?: {
   };
 
   const loader = new GLTFLoader();
-  const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb?v=htc`, window.location.href).href;
+  const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb?v=htc-stow`, window.location.href).href;
 
   const load = loadOnDemand(async () => {
     const gltf = await loader.loadAsync(glbUrl);
@@ -245,6 +242,11 @@ export function createCorvetteERayModel(opts?: {
 
     matHandles = upgradeCorvetteGlbMaterials(chassis, wireframeEnabled);
     matHandles.setLightsOn(state.lightsOn);
+    for (const name of corvetteExportNodes) {
+      const node = chassis.getObjectByName(name);
+      if (!node) continue;
+      exportRestTransforms.set(name, { position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone() });
+    }
 
     doorLPivot = chassis.getObjectByName('corvette-door-l') ?? null;
     doorRPivot = chassis.getObjectByName('corvette-door-r') ?? null;
@@ -549,6 +551,7 @@ export function createCorvetteERayModel(opts?: {
     setAllOpen,
     setSteerDeg,
     getInteractiveState: () => ({ ...state }),
+    createAnimatedExport: () => createCorvetteExport(chassis, exportRestTransforms),
     setOnStateChange: (cb) => {
       onStateChange = cb;
       cb({ ...state });
