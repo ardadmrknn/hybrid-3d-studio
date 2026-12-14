@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadOnDemand } from './loadOnDemand.ts';
 import type {
   AnimationClipId,
   CharacterAnimator,
@@ -401,7 +402,8 @@ export function createLocalMeshCharacterModel(
     : `${import.meta.env.BASE_URL}/`;
   const glbUrl = new URL(`${baseUrl}${modelRelPath}`, window.location.href).href;
 
-  const ready = loader.loadAsync(glbUrl).then((gltf) => {
+  const load = loadOnDemand(async () => {
+    const gltf = await loader.loadAsync(glbUrl);
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model);
@@ -627,7 +629,9 @@ export function createLocalMeshCharacterModel(
     root,
     runtime,
     animator,
-    ready,
+    get ready() {
+      return load();
+    },
     setOnModelLoaded: (cb) => {
       onModelLoaded = cb;
     },

@@ -268,6 +268,13 @@ const characters: Record<CharacterId, CharacterEntry> = {
   corvette: corvetteEntry,
 };
 
+const deferredModels: Partial<Record<CharacterId, { readonly ready: Promise<void> }>> = {
+  luna: lunaBuilt,
+  kitsune: kitsuneBuilt,
+  corvette: corvetteBuilt,
+};
+const readyModels = new Set<CharacterId>();
+
 const specialOptionState: Record<CharacterId, boolean> = {
   robot: true,
   luna: false,
@@ -289,7 +296,8 @@ controls.dampingFactor = 0.06;
 controls.minDistance = 0.55;
 controls.maxDistance = 12.0;
 
-const isMobileViewport = () => window.innerWidth <= 768;
+const shortTouchViewport = window.matchMedia('(max-height: 500px) and (pointer: coarse)');
+const isMobileViewport = () => window.innerWidth <= 768 || shortTouchViewport.matches;
 
 // TransformControls rotation gizmo for direct joint posing
 const transformControls = new TransformControls(camera, renderer.domElement);
@@ -331,8 +339,22 @@ const corvetteHud = document.getElementById('corvette-hud')!;
 const corvetteActionBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-cact]'));
 let activeQuadrixPiece: QuadrixFilterId = initialQuadrixPiece;
 const panel = document.getElementById('control-panel')!;
+const topbarEl = document.getElementById('topbar')!;
+const boardBounds = new THREE.Box3().setFromObject(quadrixBoardBuilt.root);
+const boardCenter = boardBounds.getCenter(new THREE.Vector3());
+const boardSize = boardBounds.getSize(new THREE.Vector3());
 if (!evalMode && isMobileViewport()) {
   panel.classList.add('collapsed');
+}
+
+function getMobileBoardViewport() {
+  const top = topbarEl.getBoundingClientRect().bottom + 8;
+  const obstacle = panel.classList.contains('collapsed') ? tetrisTouchPad : panel;
+  const rect = obstacle.getBoundingClientRect();
+  const sidePanel = obstacle === panel && rect.left > window.innerWidth / 2;
+  const bottom = (sidePanel ? window.innerHeight : rect.top) - 8;
+  const width = sidePanel ? rect.left : window.innerWidth;
+  return { width, centerY: (top + bottom) / 2, height: Math.max(64, bottom - top) };
 }
 
 function getCameraFramingOpts(): { targetOffsetY: number; distScale: number } {
@@ -343,7 +365,18 @@ function getCameraFramingOpts(): { targetOffsetY: number; distScale: number } {
   }
   if (evalMode || !isMobileViewport()) return { targetOffsetY: 0, distScale: 1 };
   if (activeChar.id === 'quadrix-board') {
-    return isOpen ? { targetOffsetY: -0.34, distScale: 0.96 } : { targetOffsetY: 0.06, distScale: 0.69 };
+    const viewport = getMobileBoardViewport();
+    const height = viewport.height / window.innerHeight;
+    const width = Math.max(0.1, (viewport.width - 24) / window.innerHeight);
+    const span = Math.max(boardSize.y / height, boardSize.x / width);
+    const fitDistance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) + boardSize.z;
+    const portraitScale = camera.aspect < 0.92
+      ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1, 1.85)
+      : 1;
+    return {
+      targetOffsetY: boardCenter.y - activeChar.cameraFraming.targetY,
+      distScale: fitDistance / (activeChar.cameraFraming.dist * portraitScale),
+    };
   }
   if (activeChar.id === 'corvette') {
     return isOpen ? { targetOffsetY: -0.26, distScale: 1.75 } : { targetOffsetY: 0.05, distScale: 1.62 };
@@ -356,11 +389,14 @@ function getCameraFramingOpts(): { targetOffsetY: number; distScale: number } {
 }
 
 function updateCameraProjection() {
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
   if (activeChar.id === 'corvette' && !evalMode && !isMobileViewport() && !panel.classList.contains('collapsed')) {
-    const width = Math.max(1, window.innerWidth);
-    const height = Math.max(1, window.innerHeight);
     const sidePanelWidth = width - panel.getBoundingClientRect().left;
     camera.setViewOffset(width, height, sidePanelWidth / 2, 0, width, height);
+  } else if (activeChar.id === 'quadrix-board' && !evalMode && isMobileViewport()) {
+    const viewport = getMobileBoardViewport();
+    camera.setViewOffset(width, height, (width - viewport.width) / 2, height / 2 - viewport.centerY, width, height);
   } else {
     camera.clearViewOffset();
   }
@@ -714,6 +750,37 @@ const optSpecial = document.getElementById('opt-special') as HTMLInputElement;
 const optSpecialLabel = document.getElementById('opt-special-label')!;
 const optPivots = document.getElementById('opt-pivots') as HTMLInputElement;
 const optWire = document.getElementById('opt-wire') as HTMLInputElement;
+const modelLoad = document.getElementById('model-load')!;
+const modelLoadStatus = document.getElementById('model-load-status')!;
+const modelLoadRetry = document.getElementById('model-load-retry') as HTMLButtonElement;
+const exportGlbBtn = document.getElementById('export-glb') as HTMLButtonElement;
+const exportManifestBtn = document.getElementById('export-manifest') as HTMLButtonElement;
+
+async function loadSelectedModel(id: CharacterId) {
+  const model = deferredModels[id];
+  const waiting = Boolean(model && !readyModels.has(id));
+  modelLoad.hidden = !waiting;
+  exportGlbBtn.disabled = waiting;
+  exportManifestBtn.disabled = waiting;
+  if (!model || !waiting) return;
+
+  modelLoadStatus.textContent = 'Model yükleniyor / Loading model';
+  modelLoadRetry.hidden = true;
+  try {
+    await model.ready;
+    readyModels.add(id);
+    if (activeChar.id !== id) return;
+    modelLoad.hidden = true;
+    exportGlbBtn.disabled = false;
+    exportManifestBtn.disabled = false;
+  } catch {
+    if (activeChar.id !== id) return;
+    modelLoadStatus.textContent = 'Model yüklenemedi / Model could not load';
+    modelLoadRetry.hidden = false;
+  }
+}
+
+modelLoadRetry.addEventListener('click', () => void loadSelectedModel(activeChar.id));
 
 optSpecial.addEventListener('change', () => {
   const checked = optSpecial.checked;
@@ -937,7 +1004,7 @@ function getExportTargetObject(): { target: THREE.Object3D; slug: string } {
   return { target: activeChar.root, slug: activeChar.id };
 }
 
-document.getElementById('export-manifest')!.addEventListener('click', () => {
+exportManifestBtn.addEventListener('click', () => {
   const { slug } = getExportTargetObject();
   const blob = new Blob([JSON.stringify(buildPartsManifest(), null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -946,7 +1013,7 @@ document.getElementById('export-manifest')!.addEventListener('click', () => {
   a.click();
 });
 
-document.getElementById('export-glb')!.addEventListener('click', () => {
+exportGlbBtn.addEventListener('click', () => {
   if (activeChar.id === 'luna') {
     const link = document.createElement('a');
     link.href = `${import.meta.env.BASE_URL}${lunaModelPath}`;
@@ -1175,6 +1242,7 @@ function switchCharacter(id: CharacterId, opts?: { pose?: PosePreset }) {
     setActiveCamButton('front');
   }
   syncCharacterUI({ pose: opts?.pose });
+  void loadSelectedModel(id);
 }
 
 // ==================== TETRIS PLAYABLE CONTROLS ====================
@@ -1315,15 +1383,9 @@ const refreshOnGlbReady = (entry: CharacterEntry) => {
 lunaBuilt.setOnModelLoaded(() => refreshOnGlbReady(lunaEntry));
 kitsuneBuilt.setOnModelLoaded(() => refreshOnGlbReady(kitsuneEntry));
 
-// Initialize starting character (wait for GLB when opening Corvette, Luna, or Kitsune directly)
-if (initialCharParam === 'corvette') {
-  await corvetteBuilt.ready;
-} else if (initialCharParam === 'luna') {
-  await lunaBuilt.ready;
-} else if (initialCharParam === 'kitsune') {
-  await kitsuneBuilt.ready;
-}
+// Initialize the interface before fetching the selected model.
 syncCharacterUI({ pose: initialPoseParam });
+void loadSelectedModel(initialCharParam);
 
 // Expose deterministic inspection API
 (window as unknown as Record<string, unknown>).__SCOUT_ROBOT_API__ = {
@@ -1467,10 +1529,13 @@ function animate() {
 
 renderer.setAnimationLoop(animate);
 
-const topbarEl = document.querySelector<HTMLElement>('.topbar');
 const syncDesktopPanelTop = () => {
-  if (!topbarEl || isMobileViewport()) {
+  if (isMobileViewport()) {
     document.documentElement.style.removeProperty('--panel-top');
+    if (!evalMode && activeChar.id === 'quadrix-board' && !cinematicActive) {
+      updateCameraProjection();
+      studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
+    }
     return;
   }
   const bottom = Math.ceil(topbarEl.getBoundingClientRect().bottom + 10);
@@ -1495,7 +1560,7 @@ window.addEventListener('resize', () => {
 
   const portraitNow = camera.aspect < 0.92;
   const layoutChanged = mobileNow !== lastMobileMode || portraitNow !== lastPortraitMode;
-  if (layoutChanged || activeChar.id === 'corvette' || (mobileNow && activeChar.id === 'luna')) {
+  if (layoutChanged || activeChar.id === 'corvette' || (mobileNow && (activeChar.id === 'luna' || activeChar.id === 'quadrix-board'))) {
     if (!evalMode && mobileNow !== lastMobileMode) {
       panel.classList.toggle('collapsed', mobileNow);
     }

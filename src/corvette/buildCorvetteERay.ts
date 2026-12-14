@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadOnDemand } from '../shared/loadOnDemand.ts';
 import type {
   AnimationClipId,
   CharacterAnimator,
@@ -224,7 +225,8 @@ export function createCorvetteERayModel(opts?: {
   const loader = new GLTFLoader();
   const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb?v=htc`, window.location.href).href;
 
-  const ready = loader.loadAsync(glbUrl).then((gltf) => {
+  const load = loadOnDemand(async () => {
+    const gltf = await loader.loadAsync(glbUrl);
     const loadedChassis = gltf.scene.getObjectByName('corvette-chassis') ?? gltf.scene;
     root.remove(chassis);
     chassis = loadedChassis;
@@ -540,7 +542,9 @@ export function createCorvetteERayModel(opts?: {
     root,
     runtime,
     animator,
-    ready,
+    get ready() {
+      return load();
+    },
     togglePart,
     setAllOpen,
     setSteerDeg,
