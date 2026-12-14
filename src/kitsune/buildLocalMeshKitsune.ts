@@ -18,7 +18,7 @@ export function createLocalMeshKitsuneModel(
     {
       idPrefix: 'kitsune',
       displayName: 'Kitsune-09',
-      modelRelPath: 'models/kitsune-localmesh.glb',
+      modelRelPath: 'models/kitsune-localmesh.glb?v=rig-fit',
       targetHeight: 0.96,
       roughness: 0.78,
       metalness: 0.04,
