@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { prepareSkinnedMeshPicking } from './skinnedMeshPicking.ts';
 import { loadOnDemand } from './loadOnDemand.ts';
 import type {
   AnimationClipId,
@@ -301,6 +302,7 @@ export function createLocalMeshCharacterModel(
         } else {
           installBonePivots(skinned);
         }
+        prepareSkinnedMeshPicking(skinned);
       }
 
       const mats = Array.isArray(m.material) ? m.material : [m.material];
