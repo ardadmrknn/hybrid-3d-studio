@@ -110,15 +110,29 @@ export function buildConformalArcPatchGeometry(
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  const nRows = stations.length;
+  const rowsPerSpan = 3;
+  const nRows = (stations.length - 1) * rowsPerSpan + 1;
   const cols = arcSegments + 1;
+  const samples = Array.from({ length: nRows }, (_, row) => {
+    const span = Math.min(Math.floor(row / rowsPerSpan), stations.length - 2);
+    const t = row / rowsPerSpan - span;
+    const start = stations[span];
+    const end = stations[span + 1];
+    return {
+      y: THREE.MathUtils.lerp(start.y, end.y, t),
+      rx: THREE.MathUtils.lerp(start.rx, end.rx, t),
+      rz: THREE.MathUtils.lerp(start.rz, end.rz, t),
+      xOffset: THREE.MathUtils.lerp(start.xOffset ?? 0, end.xOffset ?? 0, t),
+      zOffset: THREE.MathUtils.lerp(start.zOffset ?? 0, end.zOffset ?? 0, t),
+      squircle: THREE.MathUtils.lerp(start.squircle ?? 2.3, end.squircle ?? 2.3, t),
+    };
+  });
 
   // Outer surface + inner surface so the patch is a clean watertight curved plate
   const addRingSet = (isOuter: boolean) => {
     const baseVertex = positions.length / 3;
     for (let r = 0; r < nRows; r++) {
-      const st = stations[r];
-      const p = st.squircle ?? 2.3;
+      const st = samples[r];
       const v = r / Math.max(1, nRows - 1);
       // Smooth angular taper at top & bottom ends of the patch
       const endTaper = Math.sin(v * Math.PI);
@@ -130,10 +144,10 @@ export function buildConformalArcPatchGeometry(
         const theta = centerAngleRad - localHalfArc + u * (2 * localHalfArc);
         const ct = Math.cos(theta);
         const stSin = Math.sin(theta);
-        const sx = Math.sign(ct) * Math.pow(Math.abs(ct), 2 / p);
-        const sz = Math.sign(stSin) * Math.pow(Math.abs(stSin), 2 / p);
-        const x = (st.xOffset ?? 0) + sx * (st.rx + localThick);
-        const z = (st.zOffset ?? 0) + sz * (st.rz + localThick);
+        const sx = Math.sign(ct) * Math.pow(Math.abs(ct), 2 / st.squircle);
+        const sz = Math.sign(stSin) * Math.pow(Math.abs(stSin), 2 / st.squircle);
+        const x = st.xOffset + sx * (st.rx + localThick);
+        const z = st.zOffset + sz * (st.rz + localThick);
         positions.push(x, st.y, z);
         uvs.push(u, v);
       }
