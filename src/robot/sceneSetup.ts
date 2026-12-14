@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-export type LightingPreset = 'reference' | 'hangar' | 'grazing';
+export type LightingPreset = 'reference' | 'hangar' | 'grazing' | 'cinematic';
 export type CameraPreset = 'front' | 'back' | 'right' | 'left' | 'hero';
 
 export interface CameraFraming {
@@ -173,7 +173,7 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
       rimLight.color.setHex(0x56b6ff);
       rimLight.intensity = 1.85;
       contactBlob.visible = true;
-    } else {
+    } else if (preset === 'grazing') {
       // Grazing inspection light
       scene.background = new THREE.Color(0x282b30);
       scene.environmentIntensity = 0.25;
@@ -186,6 +186,24 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
       rimLight.color.setHex(0xdbe8ff);
       rimLight.intensity = 0.45;
       contactBlob.visible = false;
+    } else {
+      // Controlled warm/cool contrast for deterministic showcase captures.
+      scene.background = new THREE.Color(0x0d1524);
+      scene.environmentIntensity = 0.48;
+      renderer.toneMappingExposure = 1.14;
+      hemiLight.color.setHex(0x9ab8e8);
+      hemiLight.groundColor.setHex(0x101622);
+      hemiLight.intensity = 0.34;
+      keyLight.color.setHex(0xffd7b0);
+      keyLight.intensity = 3.0;
+      keyLight.position.set(-2.8, 3.6, 2.6);
+      fillLight.color.setHex(0x78b7ff);
+      fillLight.intensity = 0.46;
+      fillLight.position.set(3.2, 1.8, 2.4);
+      rimLight.color.setHex(0x8ddcff);
+      rimLight.intensity = 2.4;
+      rimLight.position.set(0.2, 2.8, -3.8);
+      contactBlob.visible = true;
     }
   };
 

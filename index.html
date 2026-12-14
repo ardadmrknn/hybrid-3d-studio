@@ -37,6 +37,9 @@
         <button data-cam="right" class="pill">Sağ Yan<span class="cam-axis"> (-X)</span></button>
         <button data-cam="left" class="pill">Sol Yan<span class="cam-axis"> (+X)</span></button>
         <button data-cam="hero" class="pill active">3/4 Hero</button>
+        <button id="cinematic-toggle" class="pill" type="button" title="Sinematik turu başlat / Start cinematic orbit">
+          Sinematik Tur / Cinematic Orbit
+        </button>
       </div>
       <div class="topbar-actions">
         <button id="open-about" class="icon-btn about-trigger" title="Sistem Mimarisi &amp; Referanslar">
@@ -58,6 +61,11 @@
         <div class="tetris-bar">
           <button id="tetris-toggle-btn" class="primary-btn tetris-act-btn" type="button">▶ Başlat</button>
           <button id="tetris-restart-btn" class="chip tetris-act-btn" type="button">↻ Yeniden</button>
+          <label class="tetris-seed-control" for="tetris-seed">
+            <span>Seed / Seed</span>
+            <input id="tetris-seed" type="number" inputmode="numeric" step="1" placeholder="auto" />
+          </label>
+          <button id="tetris-seed-apply" class="chip tetris-act-btn" type="button">Uygula / Apply</button>
           <span class="tetris-stat">Skor <strong id="tetris-score">0</strong></span>
           <span class="tetris-stat">Seviye <strong id="tetris-level">1</strong></span>
           <span class="tetris-stat">Satır <strong id="tetris-lines">0</strong></span>
@@ -139,6 +147,7 @@
           <button data-light="reference" class="chip active">Referans Stüdyo</button>
           <button data-light="hangar" class="chip">Hangar</button>
           <button data-light="grazing" class="chip">Kabartma</button>
+          <button data-light="cinematic" class="chip">Sinematik / Cinematic</button>
         </div>
         <div class="toggles">
           <label><input id="opt-special" type="checkbox" checked /> <span id="opt-special-label">Asimetrik Sırt Rayı (-X)</span></label>

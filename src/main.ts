@@ -324,6 +324,8 @@ const tetrisHud = document.getElementById('tetris-hud')!;
 const tetrisTouchPad = document.getElementById('tetris-touch-pad')!;
 const tetrisToggleBtn = document.getElementById('tetris-toggle-btn') as HTMLButtonElement;
 const tetrisRestartBtn = document.getElementById('tetris-restart-btn') as HTMLButtonElement;
+const tetrisSeedInput = document.getElementById('tetris-seed') as HTMLInputElement;
+const tetrisSeedApplyBtn = document.getElementById('tetris-seed-apply') as HTMLButtonElement;
 const tetrisScoreEl = document.getElementById('tetris-score')!;
 const tetrisLevelEl = document.getElementById('tetris-level')!;
 const tetrisLinesEl = document.getElementById('tetris-lines')!;
@@ -422,18 +424,93 @@ document.querySelectorAll<HTMLButtonElement>('.ref-jump').forEach((btn) => {
 });
 
 const camButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-cam]'));
+const cinematicToggleBtn = document.getElementById('cinematic-toggle') as HTMLButtonElement;
 const setActiveCamButton = (cam: string) => {
   camButtons.forEach((b) => b.classList.toggle('active', b.dataset.cam === cam));
 };
+
+let cinematicActive = false;
+let cinematicElapsed = 0;
+const cinematicDuration = 8;
+let cinematicStartAngle = 0;
+let cinematicRadius = 1;
+let cinematicHeight = 0;
+let cinematicTargetY = 0;
+let cinematicControlsWereEnabled = true;
+const cinematicTarget = new THREE.Vector3();
+
+function setCinematicButtonState(active: boolean) {
+  cinematicToggleBtn.classList.toggle('active', active);
+  cinematicToggleBtn.textContent = active
+    ? 'Durdur / Stop Cinematic'
+    : 'Sinematik Tur / Cinematic Orbit';
+  cinematicToggleBtn.setAttribute(
+    'aria-label',
+    active ? 'Sinematik turu durdur / Stop cinematic orbit' : 'Sinematik turu başlat / Start cinematic orbit',
+  );
+  cinematicToggleBtn.setAttribute('aria-pressed', String(active));
+}
+
+function stopCinematic(resetCamera = true) {
+  if (!cinematicActive) return;
+  cinematicActive = false;
+  cinematicElapsed = 0;
+  controls.enabled = cinematicControlsWereEnabled;
+  setCinematicButtonState(false);
+  if (resetCamera) {
+    studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
+  }
+}
+
+function startCinematic() {
+  if (cinematicActive) {
+    stopCinematic();
+    return;
+  }
+  const { heroPos, targetY, dist } = activeChar.cameraFraming;
+  const mobileFraming = getCameraMobileFramingOpts();
+  const basePortraitScale =
+    camera.aspect < 0.92 ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1.0, 1.85) : 1.0;
+  const framingScale = basePortraitScale * mobileFraming.distScale;
+  cinematicActive = true;
+  cinematicElapsed = 0;
+  cinematicStartAngle = Math.atan2(heroPos[0], heroPos[2]);
+  cinematicRadius = Math.max(0.55, dist * framingScale);
+  cinematicHeight = targetY + (heroPos[1] - targetY) * framingScale + mobileFraming.targetOffsetY;
+  cinematicTargetY = targetY + mobileFraming.targetOffsetY;
+  cinematicTarget.set(0, cinematicTargetY, 0);
+  cinematicControlsWereEnabled = controls.enabled;
+  controls.enabled = false;
+  transformControls.detach();
+  gizmoHelper.visible = false;
+  setCinematicButtonState(true);
+}
+
+function updateCinematic(deltaSec: number) {
+  if (!cinematicActive) return;
+  cinematicElapsed = Math.min(cinematicDuration, cinematicElapsed + Math.max(0, deltaSec));
+  const linearProgress = cinematicElapsed / cinematicDuration;
+  const progress = linearProgress * linearProgress * (3 - 2 * linearProgress);
+  const angle = cinematicStartAngle + progress * Math.PI * 2;
+  const height = cinematicHeight + Math.sin(progress * Math.PI) * 0.08;
+  camera.position.set(Math.sin(angle) * cinematicRadius, height, Math.cos(angle) * cinematicRadius);
+  cinematicTarget.y = cinematicTargetY;
+  camera.lookAt(cinematicTarget);
+  controls.target.copy(cinematicTarget);
+  if (cinematicElapsed >= cinematicDuration) stopCinematic();
+}
+
 setActiveCamButton(initialViewParam);
 camButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
+    stopCinematic();
     const cam = btn.dataset.cam as CameraPreset;
     activeView = cam;
     studio.applyCameraPreset(cam, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
     setActiveCamButton(cam);
   });
 });
+cinematicToggleBtn.addEventListener('click', startCinematic);
 
 const mobileQuickAnimBtn = document.getElementById('mobile-quick-anim') as HTMLButtonElement;
 const animButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anim]'));
@@ -953,6 +1030,7 @@ function syncQuadrixSubbarUI() {
 }
 
 function selectQuadrixPiece(pieceId: QuadrixFilterId) {
+  stopCinematic();
   activeQuadrixPiece = pieceId;
   quadrixBuilt.setPieceFilter(pieceId);
   if (activeChar.id !== 'quadrix') {
@@ -1038,6 +1116,7 @@ function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
 
 function switchCharacter(id: CharacterId, opts?: { pose?: PosePreset }) {
   const nextEntry = characters[id];
+  stopCinematic();
   if (nextEntry.id === activeChar.id && scene.children.includes(activeChar.root)) {
     if (opts?.pose) syncCharacterUI({ pose: opts.pose });
     return;
@@ -1081,6 +1160,24 @@ tetrisToggleBtn.addEventListener('click', () => {
 
 tetrisRestartBtn.addEventListener('click', () => {
   quadrixBoardBuilt.engine.restart();
+  quadrixBoardBuilt.syncVisuals(true);
+});
+
+function readTetrisSeed(): number | undefined {
+  const raw = tetrisSeedInput.value.trim();
+  if (!raw) return undefined;
+  const seed = Number(raw);
+  if (!Number.isSafeInteger(seed)) {
+    tetrisStatusEl.textContent = 'Geçersiz seed / Invalid seed';
+    return undefined;
+  }
+  return seed;
+}
+
+tetrisSeedApplyBtn.addEventListener('click', () => {
+  const seed = readTetrisSeed();
+  if (tetrisSeedInput.value.trim() && seed === undefined) return;
+  quadrixBoardBuilt.engine.restart(seed);
   quadrixBoardBuilt.syncVisuals(true);
 });
 
@@ -1198,6 +1295,7 @@ syncCharacterUI({ pose: initialPoseParam });
   },
   getQuadrixPiece: () => activeQuadrixPiece,
   setView: (view: CameraPreset, pose?: PosePreset, charId?: CharacterId, quadrixPiece?: QuadrixFilterId) => {
+    stopCinematic();
     if (charId && charId !== activeChar.id) {
       switchCharacter(charId, pose ? { pose } : undefined);
     } else if (pose) {
@@ -1215,6 +1313,21 @@ syncCharacterUI({ pose: initialPoseParam });
     studio.applyCameraPreset(view, controls, activeChar.cameraFraming);
     renderer.render(scene, camera);
   },
+  playCinematic: () => {
+    if (cinematicActive) stopCinematic();
+    startCinematic();
+    renderer.render(scene, camera);
+  },
+  stopCinematic: () => {
+    stopCinematic();
+    renderer.render(scene, camera);
+  },
+  getCinematicState: () => ({ active: cinematicActive, elapsed: cinematicElapsed, duration: cinematicDuration }),
+  setLighting: (preset: LightingPreset) => {
+    studio.applyLightingPreset(preset);
+    lightButtons.forEach((b) => b.classList.toggle('active', b.dataset.light === preset));
+    renderer.render(scene, camera);
+  },
   exportPartsManifest: buildPartsManifest,
   getStats: computeStats,
   getJointNames: () => Object.keys(activeChar.runtime.joints),
@@ -1227,8 +1340,8 @@ syncCharacterUI({ pose: initialPoseParam });
       quadrixBoardBuilt.engine.pause();
       quadrixBoardBuilt.syncVisuals(true);
     },
-    restart: () => {
-      quadrixBoardBuilt.engine.restart();
+    restart: (seed?: number) => {
+      quadrixBoardBuilt.engine.restart(seed);
       quadrixBoardBuilt.syncVisuals(true);
     },
     move: (dx: -1 | 1) => {
@@ -1305,6 +1418,7 @@ function animate() {
   }
 
   controls.update(delta);
+  updateCinematic(delta);
   renderer.render(scene, camera);
 }
 

@@ -17,6 +17,11 @@ const CLEAR_FLASH_MS = 180;
 
 const ALL_KEYS: readonly TetrominoKey[] = ['i', 'o', 't', 's', 'z', 'j', 'l'];
 
+function normalizeSeed(seed: number): number {
+  if (!Number.isFinite(seed)) return 0x6d2b79f5;
+  return Math.trunc(seed) >>> 0;
+}
+
 // Base spawn shapes in local (x, y) where +y is DOWN (matching Quadrix pieces.py)
 const BASE_SHAPES: Record<TetrominoKey, number[][]> = {
   i: [
@@ -147,8 +152,11 @@ export class QuadrixTetrisEngine {
   private clearingRows: number[] = [];
   private clearTimerMs = 0;
   private dirty = true;
+  private seed: number | null;
+  private randomState = 0;
 
-  constructor() {
+  constructor(seed?: number) {
+    this.seed = seed === undefined ? null : normalizeSeed(seed);
     this.resetToReady();
   }
 
@@ -164,7 +172,11 @@ export class QuadrixTetrisEngine {
     return this.status;
   }
 
-  public resetToReady(): void {
+  public resetToReady(seed?: number): void {
+    if (seed !== undefined) {
+      this.seed = normalizeSeed(seed);
+    }
+    this.randomState = this.seed ?? 0;
     this.grid = Array.from({ length: TOTAL_ROWS }, () =>
       new Array<TetrominoKey | null>(BOARD_COLS).fill(null),
     );
@@ -216,8 +228,8 @@ export class QuadrixTetrisEngine {
     }
   }
 
-  public restart(): void {
-    this.resetToReady();
+  public restart(seed?: number): void {
+    this.resetToReady(seed);
     this.status = 'playing';
     this.dirty = true;
   }
@@ -226,13 +238,25 @@ export class QuadrixTetrisEngine {
     if (this.bag.length === 0) {
       this.bag = [...ALL_KEYS];
       for (let i = this.bag.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(this.random() * (i + 1));
         const tmp = this.bag[i];
         this.bag[i] = this.bag[j];
         this.bag[j] = tmp;
       }
     }
     return this.bag.pop()!;
+  }
+
+  private random(): number {
+    if (this.seed === null) return Math.random();
+
+    // Mulberry32 keeps seeded replays deterministic without changing the
+    // existing unseeded Math.random() path.
+    this.randomState = (this.randomState + 0x6d2b79f5) | 0;
+    let value = this.randomState;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   }
 
   private refillQueue(): void {

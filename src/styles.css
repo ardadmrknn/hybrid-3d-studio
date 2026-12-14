@@ -295,6 +295,25 @@ body.eval-mode .corvette-hud {
   font-weight: 700;
 }
 
+.tetris-seed-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.tetris-seed-control input {
+  width: 82px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: rgba(12, 14, 18, 0.9);
+  color: var(--text);
+  padding: 5px 7px;
+  font: inherit;
+}
+
 .tetris-stat {
   display: inline-flex;
   align-items: center;
@@ -861,6 +880,16 @@ body.eval-mode .mobile-dock {
     font-size: 11px;
   }
 
+  .tetris-seed-control {
+    flex: 1 1 112px;
+    min-height: 30px;
+  }
+
+  .tetris-seed-control input {
+    min-height: 30px;
+    width: 72px;
+  }
+
   .tetris-stat,
   .tetris-status {
     font-size: 10.5px;
@@ -916,7 +945,7 @@ body.eval-mode .mobile-dock {
     grid-area: cams;
     order: unset;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     padding: 4px;
     gap: 4px;
   }
@@ -926,6 +955,10 @@ body.eval-mode .mobile-dock {
     font-size: 11px;
     white-space: nowrap;
     text-align: center;
+  }
+
+  .cam-pills .pill:last-child {
+    grid-column: span 2;
   }
 
   .cam-axis {
