@@ -7,7 +7,7 @@ import {
   type ScoutRobotRuntime,
 } from './robot/buildScoutRobot.ts';
 import { createScoutRobotAnimator } from './robot/animations.ts';
-import { createLocalMeshLunaModel } from './luna/buildLocalMeshLuna.ts';
+import { createLocalMeshLunaModel, lunaModelPath } from './luna/buildLocalMeshLuna.ts';
 import { createLocalMeshKitsuneModel } from './kitsune/buildLocalMeshKitsune.ts';
 import { createQuadrixPiecesModel } from './quadrix/buildQuadrixPieces.ts';
 import { createQuadrixBoardModel } from './quadrix/buildQuadrixBoard.ts';
@@ -123,12 +123,12 @@ const lunaBuilt = createLocalMeshLunaModel({
 
 const lunaEntry: CharacterEntry = {
   id: 'luna',
-  label: 'Luna — LocalMesh 4-Açı 3B',
-  badge: 'Luna — LocalMesh Pixal3D 3B',
+  label: 'Luna 3D',
+  badge: 'Luna 3D',
   root: lunaBuilt.root,
   runtime: lunaBuilt.runtime,
   animator: lunaBuilt.animator,
-  cameraFraming: { targetY: 0.54, dist: 2.24, heroPos: [1.32, 0.78, 1.72] },
+  cameraFraming: { targetY: 0.55, dist: 2.60, heroPos: [1.56, 0.82, 2.02] },
   contactShadowConfig: {
     positions: [
       [0.034, 0.001, 0.005],
@@ -347,6 +347,10 @@ function getCameraMobileFramingOpts(): { targetOffsetY: number; distScale: numbe
   }
   if (activeChar.id === 'corvette') {
     return isOpen ? { targetOffsetY: -0.26, distScale: 1.75 } : { targetOffsetY: 0.05, distScale: 1.62 };
+  }
+  if (activeChar.id === 'luna' && !isOpen) {
+    const heightProgress = THREE.MathUtils.smoothstep(window.innerHeight, 640, 844);
+    return { targetOffsetY: 0.04, distScale: THREE.MathUtils.lerp(1.02, 0.86, heightProgress) };
   }
   return isOpen ? { targetOffsetY: -0.32, distScale: 1.38 } : { targetOffsetY: 0.04, distScale: 1 };
 }
@@ -574,7 +578,7 @@ function populateJointSelect() {
   }
   const preferred =
     activeChar.id === 'luna'
-      ? 'luna-body'
+      ? 'luna-head'
       : activeChar.id === 'kitsune'
         ? 'kitsune-head'
         : activeChar.id === 'quadrix'
@@ -925,6 +929,13 @@ document.getElementById('export-manifest')!.addEventListener('click', () => {
 });
 
 document.getElementById('export-glb')!.addEventListener('click', () => {
+  if (activeChar.id === 'luna') {
+    const link = document.createElement('a');
+    link.href = `${import.meta.env.BASE_URL}${lunaModelPath}`;
+    link.download = 'luna-3d.glb';
+    link.click();
+    return;
+  }
   const { target, slug } = getExportTargetObject();
   const exporter = new GLTFExporter();
   exporter.parse(
@@ -1264,6 +1275,7 @@ const refreshOnGlbReady = (entry: CharacterEntry) => {
     applyPivotVisibility(optPivots.checked);
     applyWireframeState(optWire.checked);
     populateJointSelect();
+    selectJoint(selectedJointId);
     updateStatsUI();
     renderer.render(scene, camera);
   }
@@ -1451,7 +1463,8 @@ window.addEventListener('resize', () => {
   transformControls.setSize(mobileNow ? 0.78 : 0.52);
 
   const portraitNow = camera.aspect < 0.92;
-  if (mobileNow !== lastMobileMode || portraitNow !== lastPortraitMode) {
+  const layoutChanged = mobileNow !== lastMobileMode || portraitNow !== lastPortraitMode;
+  if (layoutChanged || (mobileNow && activeChar.id === 'luna')) {
     if (!evalMode && mobileNow !== lastMobileMode) {
       panel.classList.toggle('collapsed', mobileNow);
     }

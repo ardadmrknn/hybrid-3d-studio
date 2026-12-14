@@ -23,6 +23,7 @@ export interface LocalMeshCharacterSpec {
   metalness?: number;
   envMapIntensity?: number;
   colliderScale?: [number, number, number];
+  useAssetAnimations?: boolean;
 }
 
 export interface LocalMeshCharacterBuiltModel {
@@ -61,11 +62,31 @@ const BONE_UI_SPECS: Record<string, BoneUiSpec> = {
   foot_r: { label: 'Sağ Ayak Bileği', minDeg: [-45, -30, -25], maxDeg: [50, 30, 25] },
 };
 
+const ASSET_BONE_LABELS: Record<string, string> = {
+  hips: 'Kalça / Pelvis',
+  spine: 'Bel / Spine',
+  chest: 'Göğüs / Chest',
+  neck: 'Boyun / Neck',
+  head: 'Baş / Head',
+  shoulder_l: 'Sol Köprücük / Left Clavicle',
+  upper_arm_l: 'Sol Üst Kol / Left Upper Arm',
+  forearm_l: 'Sol Dirsek / Left Elbow',
+  hand_l: 'Sol Bilek / Left Wrist',
+  shoulder_r: 'Sağ Köprücük / Right Clavicle',
+  upper_arm_r: 'Sağ Üst Kol / Right Upper Arm',
+  forearm_r: 'Sağ Dirsek / Right Elbow',
+  hand_r: 'Sağ Bilek / Right Wrist',
+  thigh_l: 'Sol Uyluk / Left Thigh',
+  shin_l: 'Sol Diz / Left Knee',
+  foot_l: 'Sol Ayak Bileği / Left Ankle',
+  thigh_r: 'Sağ Uyluk / Right Thigh',
+  shin_r: 'Sağ Diz / Right Knee',
+  foot_r: 'Sağ Ayak Bileği / Right Ankle',
+};
+
 /**
- * Loads a 4-view LocalMesh Engine GLB character via GLTFLoader. If the asset contains a
- * Skeleton / SkinnedMesh (e.g., Kitsune-09), wraps each bone in a character-world-aligned
- * zero-rest pivot so sliders, TransformControls gizmo, bone picking, and skeletal clips work
- * natively without disturbing the bind pose; otherwise falls back cleanly to whole-body control.
+ * Loads a LocalMesh character GLB. Authored clips use the original bone hierarchy.
+ * Procedural clips use aligned bone controls or animate the body on an unrigged asset.
  */
 export function createLocalMeshCharacterModel(
   spec: LocalMeshCharacterSpec,
@@ -80,6 +101,7 @@ export function createLocalMeshCharacterModel(
     metalness = 0.0,
     envMapIntensity = 0.3,
     colliderScale = [0.16, 0.96, 0.14],
+    useAssetAnimations = false,
   } = spec;
 
   const initialPose: PosePreset = opts.initialPose ?? 'a-pose';
@@ -135,7 +157,10 @@ export function createLocalMeshCharacterModel(
 
   let loadedGroup: THREE.Object3D | null = null;
   let activeSkinned: THREE.SkinnedMesh | null = null;
-  const bonePivots: Record<string, THREE.Group> = {};
+  const bonePivots: Record<string, THREE.Object3D> = {};
+  const mixer = new THREE.AnimationMixer(root);
+  const assetClips = new Map<string, THREE.AnimationClip>();
+  let assetAction: THREE.AnimationAction | null = null;
 
   const resetBonePivots = () => {
     for (const piv of Object.values(bonePivots)) {
@@ -152,6 +177,24 @@ export function createLocalMeshCharacterModel(
       THREE.MathUtils.degToRad(rz),
       'XYZ',
     );
+  };
+
+  const registerBoneControl = (boneName: string, node: THREE.Object3D) => {
+    const id = `${idPrefix}-${boneName}`;
+    bonePivots[boneName] = node;
+    nodes[id] = node;
+    const ui = BONE_UI_SPECS[boneName];
+    if (!ui) return;
+    const assetElbow = useAssetAnimations && boneName.startsWith('forearm_');
+    joints[id] = {
+      id,
+      label: useAssetAnimations ? ASSET_BONE_LABELS[boneName] : ui.label,
+      node,
+      defaultA: [0, 0, 0],
+      defaultSide: [0, 0, 0],
+      minDeg: assetElbow ? [-75, -45, -80] : ui.minDeg,
+      maxDeg: assetElbow ? [65, 45, 80] : ui.maxDeg,
+    };
   };
 
   /**
@@ -222,21 +265,7 @@ export function createLocalMeshCharacterModel(
       bone.quaternion.identity();
       offsetGroup.add(bone);
 
-      bonePivots[bone.name] = ctrlPivot;
-      nodes[ctrlPivot.name] = ctrlPivot;
-
-      const ui = BONE_UI_SPECS[bone.name];
-      if (ui) {
-        joints[ctrlPivot.name] = {
-          id: ctrlPivot.name,
-          label: ui.label,
-          node: ctrlPivot,
-          defaultA: [0, 0, 0],
-          defaultSide: [0, 0, 0],
-          minDeg: ui.minDeg,
-          maxDeg: ui.maxDeg,
-        };
-      }
+      registerBoneControl(bone.name, ctrlPivot);
     }
     root.updateMatrixWorld(true);
   };
@@ -257,7 +286,20 @@ export function createLocalMeshCharacterModel(
       meshIdx += 1;
 
       if ((m as THREE.SkinnedMesh).isSkinnedMesh && !activeSkinned) {
-        installBonePivots(m as THREE.SkinnedMesh);
+        const skinned = m as THREE.SkinnedMesh;
+        if (useAssetAnimations) {
+          activeSkinned = skinned;
+          // Authored bones start at identity. Keep their hierarchy for the GLB tracks.
+          for (const bone of skinned.skeleton.bones) registerBoneControl(bone.name, bone);
+          skinned.computeBoundingSphere();
+          // Picking must reach the waving hand beyond the bind-pose bounds.
+          if (!skinned.boundingBox) skinned.computeBoundingBox();
+          const margin = (skinned.boundingBox.max.y - skinned.boundingBox.min.y) * 0.18;
+          skinned.boundingSphere.radius += margin;
+          skinned.boundingBox.expandByScalar(margin);
+        } else {
+          installBonePivots(skinned);
+        }
       }
 
       const mats = Array.isArray(m.material) ? m.material : [m.material];
@@ -284,7 +326,7 @@ export function createLocalMeshCharacterModel(
     resetBonePivots();
     bodyPivot.position.set(0, explodeFactor * 0.08, 0);
     bodyPivot.rotation.set(0, preset === 'side-neutral' ? THREE.MathUtils.degToRad(-18) : 0, 0);
-    if (preset === 'side-neutral' && Object.keys(bonePivots).length) {
+    if (preset === 'side-neutral' && !useAssetAnimations && Object.keys(bonePivots).length) {
       setBoneDeg('upper_arm_l', 0, 0, -14);
       setBoneDeg('upper_arm_r', 0, 0, 14);
       setBoneDeg('forearm_l', -12, 0, 0);
@@ -376,17 +418,25 @@ export function createLocalMeshCharacterModel(
     nodes[assetKey] = model;
 
     tuneMaterials(model);
+    if (useAssetAnimations) {
+      for (const clip of gltf.animations) assetClips.set(clip.name, clip);
+    }
     applyPosePreset(initialPose);
+    if (useAssetAnimations) animator.playClip(activeId);
     onModelLoaded?.();
   });
-
-  const mixer = new THREE.AnimationMixer(root);
 
   const applyClipPose = (id: AnimationClipId, t: number) => {
     const baseY = explodeFactor * 0.08;
     const spin = turntableEnabled ? t * 0.55 : 0;
-    const hasRig = Object.keys(bonePivots).length > 0;
 
+    if (useAssetAnimations) {
+      bodyPivot.position.set(0, baseY, 0);
+      bodyPivot.rotation.set(0, spin + (id === 'side-neutral' ? THREE.MathUtils.degToRad(-18) : 0), 0);
+      return;
+    }
+
+    const hasRig = activeSkinned !== null;
     if (id === 'a-pose') {
       resetBonePivots();
       bodyPivot.position.set(0, baseY, 0);
@@ -518,15 +568,25 @@ export function createLocalMeshCharacterModel(
       return activeId;
     },
     playClip: (id: AnimationClipId) => {
+      if (useAssetAnimations) {
+        mixer.stopAllAction();
+        resetBonePivots();
+        const clip = assetClips.get(id);
+        assetAction = clip ? mixer.clipAction(clip).reset().play() : null;
+        mixer.update(0);
+      }
       activeId = id;
       animPhase = 0;
       applyClipPose(id, 0);
     },
     stopAll: () => {
-      mixer.stopAllAction();
+      // The studio suspends updates in manual mode and keeps the sampled pose.
+      if (assetAction) assetAction.paused = true;
+      else mixer.stopAllAction();
     },
     update: (deltaSec: number) => {
       animPhase += deltaSec;
+      if (assetAction) mixer.update(deltaSec);
       applyClipPose(activeId, animPhase);
     },
     dispose: () => {
