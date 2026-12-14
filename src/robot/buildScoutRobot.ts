@@ -128,7 +128,9 @@ function createEarPod(
     new THREE.Vector2(0.020, 0.020),
     new THREE.Vector2(0.0, 0.020),
   ];
-  const shell = registerMesh(`${id}-shell`, new THREE.LatheGeometry(profile, 44), mats.orangeAccent, meshes, {
+  const shellGeometry = new THREE.LatheGeometry(profile, 44);
+  shellGeometry.normalizeNormals();
+  const shell = registerMesh(`${id}-shell`, shellGeometry, mats.orangeAccent, meshes, {
     explodeWithParent: true,
   });
   shell.rotation.z = -sideSign * (Math.PI / 2);
@@ -147,6 +149,52 @@ function createEarPod(
   pod.add(groove);
 
   return pod;
+}
+
+function splitBootUpperAtToe(upper: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry] {
+  const { position, normal, uv } = upper.attributes;
+  const split = (side: -1 | 1) => {
+    const points: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const planeOffset = (p: THREE.Vector3) => (p.z - 0.057 - (p.y - 0.045) * 0.32) * side;
+    for (let i = 0; i < position.count; i += 3) {
+      const triangle = [i, i + 1, i + 2].map((index) => ({
+        p: new THREE.Vector3().fromBufferAttribute(position, index),
+        n: new THREE.Vector3().fromBufferAttribute(normal, index),
+        uv: new THREE.Vector2(uv.getX(index), uv.getY(index)),
+      }));
+      const polygon: typeof triangle = [];
+      for (let edge = 0; edge < 3; edge++) {
+        const a = triangle[edge];
+        const b = triangle[(edge + 1) % 3];
+        const da = planeOffset(a.p);
+        const db = planeOffset(b.p);
+        if (da >= 0) polygon.push(a);
+        if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+          const mix = da / (da - db);
+          polygon.push({
+            p: a.p.clone().lerp(b.p, mix),
+            n: a.n.clone().lerp(b.n, mix).normalize(),
+            uv: a.uv.clone().lerp(b.uv, mix),
+          });
+        }
+      }
+      for (let fan = 1; fan < polygon.length - 1; fan++) {
+        for (const { p, n, uv } of [polygon[0], polygon[fan], polygon[fan + 1]]) {
+          points.push(p.x, p.y, p.z);
+          normals.push(n.x, n.y, n.z);
+          uvs.push(uv.x, uv.y);
+        }
+      }
+    }
+    const clipped = new THREE.BufferGeometry();
+    clipped.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    clipped.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    clipped.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    return clipped;
+  };
+  return [split(-1), split(1)];
 }
 
 function createBootAssembly(
@@ -183,19 +231,19 @@ function createBootAssembly(
   upperGeo.rotateY(-Math.PI / 2);
   upperGeo.computeVertexNormals();
 
-  const upperMesh = registerMesh(`${id}-upper-shell`, upperGeo, mats.whiteShell, meshes, {
+  // Follow the same curved shoe surface across the paint seam.
+  const [upperShellGeo, toeGeo] = splitBootUpperAtToe(upperGeo);
+  upperGeo.dispose();
+  const upperMesh = registerMesh(`${id}-upper-shell`, upperShellGeo, mats.whiteShell, meshes, {
     explodeWithParent: false,
   });
   upperMesh.position.set(0, yFloor, 0.008);
   boot.add(upperMesh);
 
-  // 2. Wide, Tall Wraparound Orange Toe Cap Hood (covers front ~30% of boot instep cleanly!)
-  const toeGeo = new THREE.SphereGeometry(0.051, 36, 24, 0, Math.PI * 2, 0, Math.PI * 0.55);
-  toeGeo.scale(0.95, 1.04, 1.32);
   const toe = registerMesh(`${id}-toe-cap`, toeGeo, mats.orangeAccent, meshes, {
     explodeWithParent: true,
   });
-  toe.position.set(0, yFloor + 0.022, 0.052);
+  toe.position.copy(upperMesh.position);
   boot.add(toe);
 
   // 3. Clean Contoured Orange Heel Counter Cup wrapping rear heel only (no side sliver)
@@ -256,7 +304,10 @@ function createBootAssembly(
   return boot;
 }
 
-export function createScoutExplorerRobotModel(options: ScoutRobotOptions = {}): THREE.Group {
+export function createScoutExplorerRobotModel(options: ScoutRobotOptions = {}): {
+  root: THREE.Group;
+  runtime: ScoutRobotRuntime;
+} {
   const mats = createScoutRobotMaterials(options.wireframe ?? false);
   const nodes: Record<string, THREE.Object3D> = {};
   const meshes: Record<string, THREE.Mesh> = {};
@@ -641,6 +692,7 @@ export function createScoutExplorerRobotModel(options: ScoutRobotOptions = {}): 
     vPos.setXYZ(i, ux * inv * rxV, uy * inv * ryV, uz * inv * rzV);
   }
   const visorGeo = BufferGeometryUtils.mergeVertices(rawVisorGeo);
+  rawVisorGeo.dispose();
   visorGeo.computeVertexNormals();
   visor.add(registerMesh('visor-obsidian-dome', visorGeo, mats.visorGlass, meshes));
 
@@ -716,6 +768,8 @@ export function createScoutExplorerRobotModel(options: ScoutRobotOptions = {}): 
     ['r', -1],
   ] as const) {
     const shSocket = regSocket(`shoulder-${side}`, torso, [sgn * 0.118, 0.114, -0.004]);
+    // Keep the socket key stable while giving mixer tracks an unambiguous node name.
+    shSocket.name = `shoulder-${side}-socket`;
     const shoulder = regNode(`shoulder-${side}`, new THREE.Group(), `shoulder-${side}`);
     shoulder.position.copy(shSocket.position);
     torso.add(shoulder);
@@ -1025,6 +1079,16 @@ export function createScoutExplorerRobotModel(options: ScoutRobotOptions = {}): 
     kneeCap.rotation.z = Math.PI / 2;
     knee.add(kneeCap);
 
+    const kneeGuard = registerMesh(
+      `knee-front-guard-${side}`,
+      buildBeveledExtrude(createRoundedTrapezoidShape(0.043, 0.035, 0.046, 0.008), 0.012, 0.004, 0.004, 3, 10),
+      mats.darkJoint,
+      meshes,
+      { explodeWithParent: true },
+    );
+    kneeGuard.position.set(0, -0.003, 0.026);
+    knee.add(kneeGuard);
+
     const shin = regNode(`shin-${side}`, new THREE.Group(), `shin-${side}`);
     shin.position.set(0, -0.008, -0.002);
     knee.add(shin);
@@ -1162,6 +1226,5 @@ export function createScoutExplorerRobotModel(options: ScoutRobotOptions = {}): 
     },
   };
 
-  root.userData.sculptRuntime = runtime;
-  return root;
+  return { root, runtime };
 }

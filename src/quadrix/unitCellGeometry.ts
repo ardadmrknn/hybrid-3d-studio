@@ -77,10 +77,8 @@ export function createSharedUnitGeometries(
     curveSegments: 1,
   });
   extruded.center();
-  const nonIndexed = extruded.toNonIndexed();
-  extruded.dispose();
-  nonIndexed.computeVertexNormals();
-  applyBoxNormalizedUvs(nonIndexed, cellSize * 0.5);
+  extruded.computeVertexNormals();
+  applyBoxNormalizedUvs(extruded, cellSize * 0.5);
 
   const smokedCore = new THREE.BoxGeometry(cellSize * 0.85, cellSize * 0.85, cellSize * 0.85);
   const seamBar = new THREE.BoxGeometry(1, 1, 1);
@@ -139,12 +137,12 @@ export function createSharedUnitGeometries(
   }
 
   return {
-    glassShell: nonIndexed,
+    glassShell: extruded,
     smokedCore,
     neonFrameLoops,
     seamBar,
     dispose: () => {
-      nonIndexed.dispose();
+      extruded.dispose();
       smokedCore.dispose();
       neonFrameLoops.dispose();
       seamBar.dispose();

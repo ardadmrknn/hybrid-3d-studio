@@ -1050,6 +1050,14 @@ body.eval-mode .mobile-dock {
     display: none;
   }
 
+  body[data-theme='quadrix-board'] .mobile-dock {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body[data-theme='quadrix-board'] #mobile-quick-anim {
+    display: none;
+  }
+
   .about-modal {
     padding: 10px;
   }

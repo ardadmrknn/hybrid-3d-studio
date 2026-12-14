@@ -37,6 +37,25 @@ interface PooledCell {
   glass: THREE.Mesh;
 }
 
+interface LockedCellBatch {
+  meshes: THREE.InstancedMesh[];
+  names: string[];
+}
+
+function createRectanglesGeometry(rectangles: [x: number, y: number, width: number, height: number][]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  for (const [x, y, width, height] of rectangles) {
+    const x0 = x - width / 2;
+    const x1 = x + width / 2;
+    const y0 = y - height / 2;
+    const y1 = y + height / 2;
+    positions.push(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y0, 0, x1, y1, 0, x0, y1, 0);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  return geometry;
+}
+
 /**
  * Generates a crisp neon header label texture for the 3D HOLD / NEXT / QUADRIX plates.
  */
@@ -70,6 +89,7 @@ export interface QuadrixBoardBuiltModel {
   runtime: CharacterRuntime;
   animator: CharacterAnimator;
   engine: QuadrixTetrisEngine;
+  createExportRoot: () => THREE.Group;
   syncVisuals: (force?: boolean) => void;
   setOnStateChange: (cb: (snap: TetrisSnapshot) => void) => void;
 }
@@ -129,11 +149,11 @@ export function createQuadrixBoardModel(opts?: {
     wireframe,
   });
   const ghostMat = new THREE.MeshBasicMaterial({
-    name: 'quadrix-ghost-wire',
+    name: 'quadrix-ghost-outline',
     color: new THREE.Color('#9beeff'),
     transparent: true,
-    opacity: 0.36,
-    wireframe: true,
+    opacity: 0.78,
+    depthWrite: false,
   });
   const clearFlashMat = new THREE.MeshStandardMaterial({
     name: 'quadrix-clear-flash',
@@ -143,11 +163,12 @@ export function createQuadrixBoardModel(opts?: {
     roughness: 0.1,
     wireframe,
   });
-  const gridLineMat = new THREE.LineBasicMaterial({
+  const gridLineMat = new THREE.MeshBasicMaterial({
     name: 'quadrix-grid-lines',
     color: new THREE.Color('#2a4e80'),
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.68,
+    depthWrite: false,
   });
   extraMats.push(cabinetMat, wellBackMat, neonTrimMat, ghostMat, clearFlashMat, gridLineMat);
 
@@ -231,21 +252,21 @@ export function createQuadrixBoardModel(opts?: {
   );
 
   // Internal 10x20 grid lines (#2a4e80)
-  const gridVerts: number[] = [];
-  const gridZ = -BOARD_DEPTH * 0.5 + 0.012;
-  for (let c = 0; c <= BOARD_COLS; c++) {
+  const gridRects: [number, number, number, number][] = [];
+  const gridStroke = CELL_PITCH * 0.024;
+  for (let c = 1; c < BOARD_COLS; c++) {
     const x = -BOARD_W * 0.5 + c * CELL_PITCH;
-    gridVerts.push(x, -BOARD_H * 0.5, gridZ, x, BOARD_H * 0.5, gridZ);
+    gridRects.push([x, 0, gridStroke, BOARD_H]);
   }
-  for (let r = 0; r <= BOARD_ROWS; r++) {
+  for (let r = 1; r < BOARD_ROWS; r++) {
     const y = -BOARD_H * 0.5 + r * CELL_PITCH;
-    gridVerts.push(-BOARD_W * 0.5, y, gridZ, BOARD_W * 0.5, y, gridZ);
+    gridRects.push([0, y, BOARD_W, gridStroke]);
   }
-  const gridGeo = new THREE.BufferGeometry();
-  gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridVerts, 3));
+  const gridGeo = createRectanglesGeometry(gridRects);
   extraGeos.push(gridGeo);
-  const gridLines = new THREE.LineSegments(gridGeo, gridLineMat);
+  const gridLines = new THREE.Mesh(gridGeo, gridLineMat);
   gridLines.name = 'quadrix-board-grid';
+  gridLines.position.z = -BOARD_DEPTH * 0.5 + 0.012;
   boardRig.add(gridLines);
 
   // Left 3D Hold wing
@@ -316,18 +337,83 @@ export function createQuadrixBoardModel(opts?: {
     BOARD_H * 0.5 - (row + 0.5) * CELL_PITCH,
   ];
 
-  // 200 board cells
-  const gridPool: PooledCell[][] = [];
-  for (let r = 0; r < BOARD_ROWS; r++) {
-    const rowArr: PooledCell[] = [];
-    for (let c = 0; c < BOARD_COLS; c++) {
-      const cell = makePooledCell(`qcell-r${r}-c${c}`, boardRig, 1);
-      const [wx, wy] = cellToWorld(c, r);
-      cell.group.position.set(wx, wy, 0.004);
-      rowArr.push(cell);
-    }
-    gridPool.push(rowArr);
+  const lockedGroup = new THREE.Group();
+  lockedGroup.name = 'quadrix-locked-cells';
+  boardRig.add(lockedGroup);
+  const createLockedLayer = (geometry: THREE.BufferGeometry, material: THREE.Material, layer: string, renderOrder = 0) => {
+    const mesh = new THREE.InstancedMesh(geometry, material, BOARD_COLS * BOARD_ROWS);
+    mesh.name = layer;
+    mesh.count = 0;
+    mesh.visible = false;
+    // Occupied coordinates change throughout the game. The cabinet as a whole is always in view.
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.renderOrder = renderOrder;
+    lockedGroup.add(mesh);
+    return mesh;
+  };
+
+  const lockedBatches = {} as Record<QuadrixTetrominoKey, LockedCellBatch>;
+  for (const key of Object.keys(ALL_TETROMINO_SPECS) as QuadrixTetrominoKey[]) {
+    const bundle = mats.pieces[key];
+    lockedBatches[key] = {
+      names: [],
+      meshes: [
+        createLockedLayer(geos.smokedCore, bundle.smokedCore, 'core'),
+        createLockedLayer(geos.glassShell, bundle.outerShell, 'glass', 1),
+        createLockedLayer(geos.neonFrameLoops, bundle.neonRim, 'rim', 2),
+      ],
+    };
   }
+  const flashBatch: LockedCellBatch = {
+    names: [],
+    meshes: [createLockedLayer(geos.glassShell, clearFlashMat, 'flash')],
+  };
+  const allLockedBatches = [...Object.values(lockedBatches), flashBatch];
+  const lockedPose = new THREE.Matrix4();
+  const lockedState = new Array<QuadrixTetrominoKey | 'flash' | null>(BOARD_COLS * BOARD_ROWS).fill(null);
+
+  const syncLockedCells = (snap: TetrisSnapshot) => {
+    let changed = false;
+    for (let r = 0; r < BOARD_ROWS; r++) {
+      const isClearing = snap.clearFlashProgress > 0 && snap.clearingRows.includes(r);
+      for (let c = 0; c < BOARD_COLS; c++) {
+        const index = r * BOARD_COLS + c;
+        const key = snap.grid[r][c];
+        const visualKey = key && isClearing ? 'flash' : key;
+        if (lockedState[index] === visualKey) continue;
+        lockedState[index] = visualKey;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+
+    for (const batch of allLockedBatches) batch.names.length = 0;
+    for (let index = 0; index < lockedState.length; index++) {
+      const key = lockedState[index];
+      if (!key) continue;
+      const col = index % BOARD_COLS;
+      const row = Math.floor(index / BOARD_COLS);
+      const [x, y] = cellToWorld(col, row);
+      const batch = key === 'flash' ? flashBatch : lockedBatches[key];
+      const instance = batch.names.length;
+      lockedPose.makeTranslation(x, y, 0.004);
+      batch.names.push(`qcell-r${row}-c${col}`);
+      for (const mesh of batch.meshes) mesh.setMatrixAt(instance, lockedPose);
+    }
+    for (const batch of allLockedBatches) {
+      const count = batch.names.length;
+      for (const mesh of batch.meshes) {
+        mesh.count = count;
+        mesh.visible = count > 0;
+        if (count === 0) continue;
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, count * 16);
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      }
+    }
+  };
 
   // 4 active falling piece cells
   const activePool: PooledCell[] = [];
@@ -336,7 +422,15 @@ export function createQuadrixBoardModel(opts?: {
   }
 
   // 4 ghost piece cells
-  const ghostGeo = new THREE.BoxGeometry(CELL_SIZE * 0.96, CELL_SIZE * 0.96, CELL_SIZE * 0.96);
+  const ghostSize = CELL_SIZE * 0.90;
+  const ghostStroke = CELL_SIZE * 0.035;
+  const ghostEdge = (ghostSize - ghostStroke) * 0.5;
+  const ghostGeo = createRectanglesGeometry([
+    [0, ghostEdge, ghostSize, ghostStroke],
+    [0, -ghostEdge, ghostSize, ghostStroke],
+    [ghostEdge, 0, ghostStroke, ghostSize - 2 * ghostStroke],
+    [-ghostEdge, 0, ghostStroke, ghostSize - 2 * ghostStroke],
+  ]);
   extraGeos.push(ghostGeo);
   const ghostPool: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
@@ -361,13 +455,7 @@ export function createQuadrixBoardModel(opts?: {
     nextPools.push(slotArr);
   }
 
-  const applyPieceMaterials = (cell: PooledCell, key: QuadrixTetrominoKey, flash: boolean) => {
-    if (flash) {
-      cell.core.material = clearFlashMat;
-      cell.rim.material = clearFlashMat;
-      cell.glass.material = clearFlashMat;
-      return;
-    }
+  const applyPieceMaterials = (cell: PooledCell, key: QuadrixTetrominoKey) => {
     const bundle = mats.pieces[key];
     cell.core.material = bundle.smokedCore;
     cell.rim.material = bundle.neonRim;
@@ -407,7 +495,7 @@ export function createQuadrixBoardModel(opts?: {
       }
       cell.group.visible = true;
       cell.group.position.set((pt[0] - midX) * miniPitch, centerY + (pt[1] - midY) * miniPitch, 0.024);
-      applyPieceMaterials(cell, key, false);
+      applyPieceMaterials(cell, key);
     }
   };
 
@@ -416,23 +504,8 @@ export function createQuadrixBoardModel(opts?: {
     const snap = engine.getSnapshot();
     engine.clearDirty();
 
-    const clearingSet = new Set(snap.clearingRows);
-    const flashOn = snap.clearFlashProgress > 0;
-
     // 1. Update 20x10 locked cells
-    for (let r = 0; r < BOARD_ROWS; r++) {
-      const isClearing = flashOn && clearingSet.has(r);
-      for (let c = 0; c < BOARD_COLS; c++) {
-        const key = snap.grid[r][c];
-        const cell = gridPool[r][c];
-        if (!key) {
-          cell.group.visible = false;
-        } else {
-          cell.group.visible = true;
-          applyPieceMaterials(cell, key, isClearing);
-        }
-      }
-    }
+    syncLockedCells(snap);
 
     // 2. Update active piece cells
     for (let i = 0; i < activePool.length; i++) {
@@ -445,21 +518,21 @@ export function createQuadrixBoardModel(opts?: {
       const [wx, wy] = cellToWorld(pt.col, pt.row);
       cell.group.visible = true;
       cell.group.position.set(wx, wy, 0.006);
-      applyPieceMaterials(cell, pt.key, false);
+      applyPieceMaterials(cell, pt.key);
     }
 
     // 3. Update ghost piece outline
-    const activeCoords = new Set(snap.activeCells.map((p) => `${p.col},${p.row}`));
     for (let i = 0; i < ghostPool.length; i++) {
       const m = ghostPool[i];
       const pt = snap.ghostCells[i];
-      if (!showGhost || !pt || snap.status === 'gameover' || activeCoords.has(`${pt.col},${pt.row}`)) {
+      if (!showGhost || !pt || snap.status === 'gameover'
+          || snap.activeCells.some(({ col, row }) => col === pt.col && row === pt.row)) {
         m.visible = false;
         continue;
       }
       const [wx, wy] = cellToWorld(pt.col, pt.row);
       m.visible = true;
-      m.position.set(wx, wy, 0.004);
+      m.position.set(wx, wy, 0.027);
       ghostMat.color.set(ALL_TETROMINO_SPECS[pt.key].hex);
     }
 
@@ -471,6 +544,29 @@ export function createQuadrixBoardModel(opts?: {
     }
 
     onStateChange?.(snap);
+  };
+
+  const createExportRoot = () => {
+    const exportRoot = root.clone();
+    const exportedCells = exportRoot.getObjectByName(lockedGroup.name)!;
+    exportedCells.clear();
+    const transform = new THREE.Matrix4();
+    // Export independent nodes for glTF viewers without GPU instancing support.
+    for (const { meshes: layers, names } of allLockedBatches) {
+      for (let i = 0; i < names.length; i++) {
+        const cell = new THREE.Group();
+        cell.name = names[i];
+        layers[0].getMatrixAt(i, transform);
+        cell.position.setFromMatrixPosition(transform);
+        for (const layer of layers) {
+          const mesh = new THREE.Mesh(layer.geometry, layer.material);
+          mesh.name = `${cell.name}-${layer.name}`;
+          cell.add(mesh);
+        }
+        exportedCells.add(cell);
+      }
+    }
+    return exportRoot;
   };
 
   // Joints & Explode support for full studio integration
@@ -579,6 +675,7 @@ export function createQuadrixBoardModel(opts?: {
     },
     dispose: () => {
       animator.dispose();
+      for (const { meshes: layers } of allLockedBatches) for (const mesh of layers) mesh.dispose();
       geos.dispose();
       mats.dispose();
       for (const g of extraGeos) g.dispose();
@@ -592,6 +689,7 @@ export function createQuadrixBoardModel(opts?: {
     runtime,
     animator,
     engine,
+    createExportRoot,
     syncVisuals,
     setOnStateChange: (cb) => {
       onStateChange = cb;

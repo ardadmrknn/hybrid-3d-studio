@@ -197,14 +197,14 @@ function createLitTechFaceTexture(edgeHex: string, coreHex: string): THREE.Canva
   ctx.beginPath();
   ctx.rect(inset, inset, size - inset * 2, size - inset * 2);
   ctx.clip();
-  ctx.beginPath();
-  ctx.moveTo(size * 0.16, 0);
-  ctx.lineTo(size * 0.30, 0);
-  ctx.lineTo(0, size * 0.30);
-  ctx.lineTo(0, size * 0.16);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
-  ctx.fill();
+  const reflection = ctx.createLinearGradient(0, 0, size * 0.61, size * 0.40);
+  reflection.addColorStop(0.0, 'rgba(231,248,255,0)');
+  reflection.addColorStop(0.28, 'rgba(231,248,255,0.05)');
+  reflection.addColorStop(0.45, 'rgba(231,248,255,0.31)');
+  reflection.addColorStop(0.52, 'rgba(231,248,255,0.16)');
+  reflection.addColorStop(0.72, 'rgba(231,248,255,0)');
+  ctx.fillStyle = reflection;
+  ctx.fillRect(inset, inset, size - inset * 2, size - inset * 2);
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);

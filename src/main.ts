@@ -2,10 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import {
-  createScoutExplorerRobotModel,
-  type ScoutRobotRuntime,
-} from './robot/buildScoutRobot.ts';
+import { createScoutExplorerRobotModel } from './robot/buildScoutRobot.ts';
 import { createScoutRobotAnimator } from './robot/animations.ts';
 import { createLocalMeshLunaModel, lunaModelPath } from './luna/buildLocalMeshLuna.ts';
 import { createLocalMeshKitsuneModel } from './kitsune/buildLocalMeshKitsune.ts';
@@ -71,11 +68,10 @@ function attachPivotMarkers(entry: CharacterEntry) {
 }
 
 // ==================== BUILD SCOUT ROBOT (SYNC) ====================
-const robotRoot = createScoutExplorerRobotModel({
+const { root: robotRoot, runtime: robotNative } = createScoutExplorerRobotModel({
   initialPose: initialPoseParam,
   showAsymmetricBackpackRail: true,
 });
-const robotNative = robotRoot.userData.sculptRuntime as ScoutRobotRuntime;
 const robotAnimator = createScoutRobotAnimator(robotRoot, robotNative);
 
 const robotRuntime: CharacterRuntime = {
@@ -101,7 +97,7 @@ const robotEntry: CharacterEntry = {
   root: robotRoot,
   runtime: robotRuntime,
   animator: robotAnimator,
-  cameraFraming: { targetY: 0.5, dist: 1.86, heroPos: [1.15, 0.72, 1.48] },
+  cameraFraming: { targetY: 0.5, dist: 2.04, heroPos: [1.27, 0.75, 1.63] },
   contactShadowConfig: {
     positions: [
       [0.095, 0.001, 0.015],
@@ -347,7 +343,7 @@ function getCameraFramingOpts(): { targetOffsetY: number; distScale: number } {
   }
   if (evalMode || !isMobileViewport()) return { targetOffsetY: 0, distScale: 1 };
   if (activeChar.id === 'quadrix-board') {
-    return isOpen ? { targetOffsetY: -0.34, distScale: 0.96 } : { targetOffsetY: 0.02, distScale: 0.64 };
+    return isOpen ? { targetOffsetY: -0.34, distScale: 0.96 } : { targetOffsetY: 0.06, distScale: 0.69 };
   }
   if (activeChar.id === 'corvette') {
     return isOpen ? { targetOffsetY: -0.26, distScale: 1.75 } : { targetOffsetY: 0.05, distScale: 1.62 };
@@ -958,7 +954,10 @@ document.getElementById('export-glb')!.addEventListener('click', () => {
     link.click();
     return;
   }
-  const { target, slug } = getExportTargetObject();
+  const { target, slug } = activeChar.id === 'quadrix-board'
+    ? { target: quadrixBoardBuilt.createExportRoot(), slug: 'quadrix-board' }
+    : getExportTargetObject();
+  const animations = activeChar.id === 'robot' ? Object.values(robotAnimator.clips) : [];
   const exporter = new GLTFExporter();
   exporter.parse(
     target,
@@ -970,7 +969,7 @@ document.getElementById('export-glb')!.addEventListener('click', () => {
       a.click();
     },
     (err) => console.error('GLB export error:', err),
-    { binary: true },
+    { binary: true, animations },
   );
 });
 

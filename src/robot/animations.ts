@@ -24,6 +24,10 @@ function quatTrack(
   return new THREE.QuaternionKeyframeTrack(`${nodeName}.quaternion`, times, values);
 }
 
+function rootHeightTrack(times: number[], heights: number[]): THREE.VectorKeyframeTrack {
+  return new THREE.VectorKeyframeTrack('.position', times, heights.flatMap((height) => [0, height, 0]));
+}
+
 export interface RobotAnimator {
   mixer: THREE.AnimationMixer;
   clips: Record<AnimationClipId, THREE.AnimationClip>;
@@ -52,7 +56,7 @@ export function createScoutRobotAnimator(
     quatTrack('ankle-r', [0, 1], [[0, 0, 4.2], [0, 0, 4.2]]),
     quatTrack('helmet', [0, 1], [[0, 0, 0], [0, 0, 0]]),
     quatTrack('torso-chest', [0, 1], [[0, 0, 0], [0, 0, 0]]),
-    new THREE.NumberKeyframeTrack('.position[y]', [0, 1], [0, 0]),
+    rootHeightTrack([0, 1], [0, 0]),
   ]);
 
   const sideNeutralClip = new THREE.AnimationClip('side-neutral', 1, [
@@ -66,7 +70,7 @@ export function createScoutRobotAnimator(
     quatTrack('ankle-r', [0, 1], [[0, 0, 4.2], [0, 0, 4.2]]),
     quatTrack('helmet', [0, 1], [[0, 0, 0], [0, 0, 0]]),
     quatTrack('torso-chest', [0, 1], [[0, 0, 0], [0, 0, 0]]),
-    new THREE.NumberKeyframeTrack('.position[y]', [0, 1], [0, 0]),
+    rootHeightTrack([0, 1], [0, 0]),
   ]);
 
   const idleClip = new THREE.AnimationClip('idle', 4, [
@@ -77,11 +81,11 @@ export function createScoutRobotAnimator(
     quatTrack('shoulder-r', [0, 2, 4], [[0, 0, -18], [2, 0, -21], [0, 0, -18]]),
     quatTrack('elbow-l', [0, 2, 4], [[-12, 0, 0], [-16, 0, 0], [-12, 0, 0]]),
     quatTrack('elbow-r', [0, 2, 4], [[-12, 0, 0], [-16, 0, 0], [-12, 0, 0]]),
-    new THREE.NumberKeyframeTrack('.position[y]', [0, 2, 4], [0, 0.008, 0]),
+    rootHeightTrack([0, 2, 4], [0, 0.008, 0]),
   ]);
 
   const walkClip = new THREE.AnimationClip('walk', 1.2, [
-    new THREE.NumberKeyframeTrack('.position[y]', [0, 0.3, 0.6, 0.9, 1.2], [0, 0.018, 0, 0.018, 0]),
+    rootHeightTrack([0, 0.3, 0.6, 0.9, 1.2], [0, 0.018, 0, 0.018, 0]),
     quatTrack('pelvis', [0, 0.3, 0.6, 0.9, 1.2], [[3, -5, 1.5], [3, 0, 0], [3, 5, -1.5], [3, 0, 0], [3, -5, 1.5]]),
     quatTrack('torso-chest', [0, 0.3, 0.6, 0.9, 1.2], [[4, 6, -1], [4, 0, 0], [4, -6, 1], [4, 0, 0], [4, 6, -1]]),
     quatTrack('helmet', [0, 0.6, 1.2], [[-3, -3, 0], [-3, 3, 0], [-3, -3, 0]]),
@@ -108,7 +112,7 @@ export function createScoutRobotAnimator(
   ]);
 
   const hoverClip = new THREE.AnimationClip('hover', 2.6, [
-    new THREE.NumberKeyframeTrack('.position[y]', [0, 1.3, 2.6], [0.10, 0.16, 0.10]),
+    rootHeightTrack([0, 1.3, 2.6], [0.10, 0.16, 0.10]),
     quatTrack('pelvis', [0, 1.3, 2.6], [[8, 0, 0], [12, 0, 0], [8, 0, 0]]),
     quatTrack('torso-chest', [0, 1.3, 2.6], [[10, 0, 0], [6, 0, 0], [10, 0, 0]]),
     quatTrack('helmet', [0, 1.3, 2.6], [[-14, 0, 0], [-10, 0, 0], [-14, 0, 0]]),
