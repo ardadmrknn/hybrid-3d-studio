@@ -33,7 +33,7 @@ export interface CharacterRuntime {
   setExplodeFactor: (factor: number) => void;
   setSpecialOption?: (key: string, value: boolean) => void;
   resolveHitMeta?: (hit: THREE.Intersection) => HitSelectionMeta;
-  handleClickHit?: (hit: THREE.Intersection) => void;
+  handleClickHit?: (hit: THREE.Intersection) => boolean;
   dispose: () => void;
 }
 

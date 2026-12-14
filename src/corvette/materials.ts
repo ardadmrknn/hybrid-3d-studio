@@ -17,6 +17,7 @@ const DOUBLE_SIDED_MESHES = new Set([
   'corvette-roof-rear-glass',
   'corvette-cabin-rear-glass',
 ]);
+const TINTED_GLASS = 'corvette-tinted-glass';
 
 /**
  * Enhances PBR materials imported from Blender (`corvette-eray.glb`) with
@@ -28,6 +29,8 @@ export function upgradeCorvetteGlbMaterials(
   wireframe = false,
 ): CorvetteGlbMaterialHandles {
   const matCache = new Map<THREE.Material, THREE.Material>();
+  const doubleSidedMatCache = new Map<THREE.Material, THREE.Material>();
+  const sourceMaterials = new Set<THREE.Material>();
   const materialsAll: THREE.Material[] = [];
   const headlightLeds: THREE.MeshStandardMaterial[] = [];
   const taillightRubies: THREE.MeshStandardMaterial[] = [];
@@ -36,48 +39,47 @@ export function upgradeCorvetteGlbMaterials(
   let paintMaterial: THREE.MeshPhysicalMaterial | null = null;
 
   const tuneMaterial = (src: THREE.Material, meshName: string): THREE.Material => {
-    const cached = matCache.get(src);
+    const doubleSided = DOUBLE_SIDED_MESHES.has(meshName);
+    const cache = doubleSided ? doubleSidedMatCache : matCache;
+    const cached = cache.get(src);
     if (cached) return cached;
 
     const std = src as THREE.MeshStandardMaterial;
-    const name = std.name || '';
-    let out: THREE.Material = src;
+    const { name } = src;
+    let out: THREE.Material;
 
     if (name === 'corvette-riptide-blue-metallic') {
       const phys = new THREE.MeshPhysicalMaterial({
         name,
-        color: new THREE.Color('#0c5ed6'),
-        metalness: 0.78,
-        roughness: 0.20,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.06,
-        envMapIntensity: 1.25,
+        color: '#0b69d1',
+        metalness: 0.64,
+        roughness: 0.29,
+        clearcoat: 0.82,
+        clearcoatRoughness: 0.20,
       });
       paintMaterial = phys;
       out = phys;
     } else if (name === 'corvette-carbon-flash-black') {
       out = new THREE.MeshPhysicalMaterial({
         name,
-        color: new THREE.Color('#181b22'),
-        metalness: 0.62,
-        roughness: 0.22,
-        clearcoat: 0.80,
-        clearcoatRoughness: 0.14,
-        envMapIntensity: 1.0,
+        color: '#181b22',
+        metalness: 0.50,
+        roughness: 0.30,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.21,
       });
-    } else if (name === 'corvette-tinted-glass') {
-      out = new THREE.MeshPhysicalMaterial({
+    } else if (name === TINTED_GLASS) {
+      out = new THREE.MeshStandardMaterial({
         name,
-        color: new THREE.Color('#182433'),
-        metalness: 0.12,
-        roughness: 0.06,
+        color: '#263342',
+        metalness: 0,
+        roughness: 0.15,
         transparent: true,
-        opacity: 0.36,
+        // The fixed glass has two faces across its thickness.
+        opacity: doubleSided ? 0.29 : 0.46,
         depthWrite: false,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        envMapIntensity: 1.35,
-        side: DOUBLE_SIDED_MESHES.has(meshName) ? THREE.DoubleSide : THREE.FrontSide,
+        side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+        forceSinglePass: true,
       });
     } else if (name === 'corvette-led-drl') {
       const led = std.clone();
@@ -120,19 +122,17 @@ export function upgradeCorvetteGlbMaterials(
     } else if (name === 'corvette-eray-forged-silver') {
       const alloy = std.clone();
       alloy.color.set('#d2dae6');
-      alloy.metalness = 0.94;
-      alloy.roughness = 0.14;
-      alloy.envMapIntensity = 1.30;
+      alloy.metalness = 0.86;
+      alloy.roughness = 0.23;
       out = alloy;
     } else if (name === 'corvette-headlight-smoked') {
       out = new THREE.MeshPhysicalMaterial({
         name,
-        color: new THREE.Color('#0c1018'),
-        metalness: 0.35,
-        roughness: 0.08,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.05,
-        envMapIntensity: 1.15,
+        color: '#0c1018',
+        metalness: 0.26,
+        roughness: 0.23,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.20,
       });
     } else if (name === 'corvette-tension-blue-leather') {
       const lthr = std.clone();
@@ -143,7 +143,7 @@ export function upgradeCorvetteGlbMaterials(
       out = lthr;
     } else {
       const cloned = std.clone();
-      if (DOUBLE_SIDED_MESHES.has(meshName)) {
+      if (doubleSided) {
         cloned.side = THREE.DoubleSide;
       }
       out = cloned;
@@ -152,17 +152,17 @@ export function upgradeCorvetteGlbMaterials(
     if ('wireframe' in out) {
       (out as THREE.MeshStandardMaterial).wireframe = wireframe;
     }
-    matCache.set(src, out);
+    cache.set(src, out);
+    sourceMaterials.add(src);
     materialsAll.push(out);
-    if (src !== out) src.dispose();
     return out;
   };
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
-    const isGlass =
-      obj.material instanceof THREE.Material &&
-      obj.material.name === 'corvette-tinted-glass';
+    const isGlass = Array.isArray(obj.material)
+      ? obj.material.length > 0 && obj.material.every((mat) => mat.name === TINTED_GLASS)
+      : obj.material?.name === TINTED_GLASS;
     obj.castShadow = !isGlass;
     obj.receiveShadow = !isGlass;
 
@@ -172,6 +172,8 @@ export function upgradeCorvetteGlbMaterials(
       obj.material = tuneMaterial(obj.material, obj.name);
     }
   });
+
+  for (const src of sourceMaterials) src.dispose();
 
   return {
     materialsAll,

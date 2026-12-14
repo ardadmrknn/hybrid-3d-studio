@@ -39,6 +39,8 @@ export interface CorvetteBuiltModel {
 }
 
 const STUDIO_CAR_SCALE = 0.48;
+const ROOF_TRAVEL_SECONDS = 1.65;
+const HATCH_OPEN_ANGLE = THREE.MathUtils.degToRad(-44);
 
 function resolveToggleForMesh(name: string, parentJointName: string | null): {
   toggle?: CorvettePartToggle;
@@ -133,9 +135,11 @@ export function createCorvetteERayModel(opts?: {
   let doorRRest = new THREE.Vector3();
   let hoodRest = new THREE.Vector3();
   let rearRest = new THREE.Vector3();
-  let roofRest = new THREE.Vector3();
-  let glassLRestY = 0;
-  let glassRRestY = 0;
+  const roofRest = new THREE.Vector3();
+  const roofRestRotation = new THREE.Euler();
+  let roofTravel = 0;
+  let manualHatchAngle = 0;
+  let sideWindows: { node: THREE.Mesh; scaleY: number; sillY: number; restY: number; door: THREE.Object3D }[] = [];
   let explodeFactor = 0;
 
   const bodyMeta: HitSelectionMeta = {
@@ -144,27 +148,38 @@ export function createCorvetteERayModel(opts?: {
     materialName: 'corvette-riptide-blue-metallic',
   };
 
+  const syncHardtop = () => {
+    const phase = roofTravel;
+    const hatchClearance =
+      THREE.MathUtils.smoothstep(phase, 0, 0.23) * (1 - THREE.MathUtils.smoothstep(phase, 0.81, 1));
+    if (rearHatchPivot) rearHatchPivot.rotation.x = Math.min(manualHatchAngle, HATCH_OPEN_ANGLE * hatchClearance);
+
+    if (roofPivot) {
+      const lift = THREE.MathUtils.smoothstep(phase, 0.19, 0.39);
+      const slide = THREE.MathUtils.smoothstep(phase, 0.35, 0.71);
+      const lower = THREE.MathUtils.smoothstep(phase, 0.6, 0.83);
+      roofPivot.position.set(roofRest.x, roofRest.y + 0.20 * lift - 0.54 * lower, roofRest.z - 0.67 * slide);
+      roofPivot.rotation.x = roofRestRotation.x - 0.16 * lift * (1 - lower);
+      // The folded panel is inside the roof storage well once the deck begins to close.
+      roofPivot.visible = phase < 0.81;
+    }
+
+    const extension = 1 - THREE.MathUtils.smoothstep(phase, 0, 0.22);
+    for (const window of sideWindows) {
+      const doorDrop = THREE.MathUtils.smoothstep(Math.abs(window.door.rotation.y), 0, 0.13) * 0.036;
+      window.node.scale.y = window.scaleY * Math.max(extension, 0.001);
+      window.node.position.y = window.restY + window.sillY * window.scaleY * (1 - extension) - doorDrop * extension;
+      window.node.visible = extension > 0;
+    }
+  };
+
   const syncTargetsImmediate = () => {
     if (doorLPivot) doorLPivot.rotation.y = THREE.MathUtils.degToRad(state.doorL ? -58 : 0);
     if (doorRPivot) doorRPivot.rotation.y = THREE.MathUtils.degToRad(state.doorR ? 58 : 0);
     if (hoodPivot) hoodPivot.rotation.x = THREE.MathUtils.degToRad(state.hood ? -42 : 0);
-    if (rearHatchPivot) rearHatchPivot.rotation.x = THREE.MathUtils.degToRad(state.rearHatch ? -44 : 0);
-    if (roofPivot) {
-      roofPivot.visible = state.roofClosed;
-      roofPivot.position.set(
-        roofRest.x,
-        state.roofClosed ? roofRest.y : roofRest.y - 0.36,
-        state.roofClosed ? roofRest.z : roofRest.z - 0.84,
-      );
-    }
-    if (glassL) {
-      glassL.visible = state.roofClosed;
-      glassL.position.y = glassLRestY - (state.doorL ? 0.036 : 0);
-    }
-    if (glassR) {
-      glassR.visible = state.roofClosed;
-      glassR.position.y = glassRRestY - (state.doorR ? 0.036 : 0);
-    }
+    manualHatchAngle = state.rearHatch ? HATCH_OPEN_ANGLE : 0;
+    roofTravel = state.roofClosed ? 0 : 1;
+    syncHardtop();
     const steerRad = THREE.MathUtils.degToRad(state.steerDeg);
     for (const sp of steerPivots) sp.rotation.y = steerRad;
   };
@@ -199,6 +214,7 @@ export function createCorvetteERayModel(opts?: {
       state.doorR = false;
       state.hood = false;
       state.rearHatch = false;
+      state.roofClosed = true;
       state.steerDeg = 0;
     }
     syncTargetsImmediate();
@@ -206,7 +222,7 @@ export function createCorvetteERayModel(opts?: {
   };
 
   const loader = new GLTFLoader();
-  const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb`, window.location.href).href;
+  const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb?v=htc`, window.location.href).href;
 
   const ready = loader.loadAsync(glbUrl).then((gltf) => {
     const loadedChassis = gltf.scene.getObjectByName('corvette-chassis') ?? gltf.scene;
@@ -238,12 +254,20 @@ export function createCorvetteERayModel(opts?: {
     if (doorRPivot) doorRRest = doorRPivot.position.clone();
     if (hoodPivot) hoodRest = hoodPivot.position.clone();
     if (rearHatchPivot) rearRest = rearHatchPivot.position.clone();
-    if (roofPivot) roofRest = roofPivot.position.clone();
+    if (roofPivot) {
+      roofRest.copy(roofPivot.position);
+      roofRestRotation.copy(roofPivot.rotation);
+    }
 
     glassL = doorLPivot?.getObjectByName('corvette-door-glass-l') ?? null;
     glassR = doorRPivot?.getObjectByName('corvette-door-glass-r') ?? null;
-    if (glassL) glassLRestY = glassL.position.y;
-    if (glassR) glassRRestY = glassR.position.y;
+    sideWindows = [];
+    for (const [glass, door] of [[glassL, doorLPivot], [glassR, doorRPivot]]) {
+      if (!(glass instanceof THREE.Mesh) || !door) continue;
+      glass.geometry.computeBoundingBox();
+      const sillY = glass.geometry.boundingBox?.min.y ?? 0;
+      sideWindows.push({ node: glass, restY: glass.position.y, scaleY: glass.scale.y, sillY, door });
+    }
 
     const steerFL = chassis.getObjectByName('corvette-steer-fl') ?? null;
     const steerFR = chassis.getObjectByName('corvette-steer-fr') ?? null;
@@ -416,33 +440,20 @@ export function createCorvetteERayModel(opts?: {
       const tDoorL = THREE.MathUtils.degToRad(state.doorL ? -58 : 0);
       const tDoorR = THREE.MathUtils.degToRad(state.doorR ? 58 : 0);
       const tHood = THREE.MathUtils.degToRad(state.hood ? -42 : 0);
-      const tRear = THREE.MathUtils.degToRad(state.rearHatch ? -44 : 0);
+      const tRear = state.rearHatch ? HATCH_OPEN_ANGLE : 0;
       const tSteer = THREE.MathUtils.degToRad(state.steerDeg);
 
       if (doorLPivot) doorLPivot.rotation.y = THREE.MathUtils.lerp(doorLPivot.rotation.y, tDoorL, alpha);
       if (doorRPivot) doorRPivot.rotation.y = THREE.MathUtils.lerp(doorRPivot.rotation.y, tDoorR, alpha);
       if (hoodPivot) hoodPivot.rotation.x = THREE.MathUtils.lerp(hoodPivot.rotation.x, tHood, alpha);
-      if (rearHatchPivot) rearHatchPivot.rotation.x = THREE.MathUtils.lerp(rearHatchPivot.rotation.x, tRear, alpha);
+      manualHatchAngle = THREE.MathUtils.lerp(manualHatchAngle, tRear, alpha);
       for (const sp of steerPivots) {
         sp.rotation.y = THREE.MathUtils.lerp(sp.rotation.y, tSteer, alpha);
       }
 
-      if (roofPivot) {
-        const tRoofY = state.roofClosed ? roofRest.y : roofRest.y - 0.36;
-        const tRoofZ = state.roofClosed ? roofRest.z : roofRest.z - 0.84;
-        roofPivot.position.y = THREE.MathUtils.lerp(roofPivot.position.y, tRoofY, alpha);
-        roofPivot.position.z = THREE.MathUtils.lerp(roofPivot.position.z, tRoofZ, alpha);
-        roofPivot.visible = state.roofClosed || roofPivot.position.y > roofRest.y - 0.24;
-      }
-
-      if (glassL) {
-        glassL.visible = state.roofClosed;
-        glassL.position.y = THREE.MathUtils.lerp(glassL.position.y, glassLRestY - (state.doorL ? 0.036 : 0), alpha);
-      }
-      if (glassR) {
-        glassR.visible = state.roofClosed;
-        glassR.position.y = THREE.MathUtils.lerp(glassR.position.y, glassRRestY - (state.doorR ? 0.036 : 0), alpha);
-      }
+      const travelStep = Math.max(0, deltaSec) / ROOF_TRAVEL_SECONDS;
+      roofTravel = THREE.MathUtils.clamp(roofTravel + (state.roofClosed ? -travelStep : travelStep), 0, 1);
+      syncHardtop();
 
       if (activeClip === 'walk') {
         const roadSpeed = 1.65;
@@ -479,7 +490,7 @@ export function createCorvetteERayModel(opts?: {
     state.doorR = open;
     state.hood = open;
     state.rearHatch = open;
-    if (open) state.roofClosed = false;
+    state.roofClosed = !open;
     emitState();
   };
 
@@ -510,11 +521,11 @@ export function createCorvetteERayModel(opts?: {
     resolveHitMeta: (hit: THREE.Intersection): HitSelectionMeta => {
       return meshToHitMeta.get(hit.object) ?? bodyMeta;
     },
-    handleClickHit: (hit: THREE.Intersection): void => {
+    handleClickHit: (hit: THREE.Intersection) => {
       const toggle = meshToToggle.get(hit.object);
-      if (toggle) {
-        togglePart(toggle);
-      }
+      if (!toggle) return false;
+      togglePart(toggle);
+      return true;
     },
     dispose: () => {
       animator.dispose();

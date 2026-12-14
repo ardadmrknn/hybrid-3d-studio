@@ -219,13 +219,21 @@ body {
 
 .corvette-hud {
   position: fixed;
-  left: calc(50% - 150px);
+  left: 50%;
   bottom: 16px;
   transform: translateX(-50%);
   z-index: 21;
   display: flex;
   justify-content: center;
   pointer-events: none !important;
+}
+
+@media (min-width: 769px) {
+  .topbar:has(+ .panel:not(.collapsed)) .corvette-hud {
+    left: calc(50% - 166px);
+    width: calc(100vw - 356px);
+    max-width: max-content;
+  }
 }
 
 body.eval-mode .corvette-hud {

@@ -339,9 +339,13 @@ if (!evalMode && isMobileViewport()) {
   panel.classList.add('collapsed');
 }
 
-function getCameraMobileFramingOpts(): { targetOffsetY: number; distScale: number } {
-  if (evalMode || !isMobileViewport()) return { targetOffsetY: 0, distScale: 1 };
+function getCameraFramingOpts(): { targetOffsetY: number; distScale: number } {
   const isOpen = !panel.classList.contains('collapsed');
+  if (activeChar.id === 'corvette' && (evalMode || !isMobileViewport())) {
+    const availableWidth = evalMode || !isOpen ? window.innerWidth : panel.getBoundingClientRect().left;
+    return { targetOffsetY: 0, distScale: Math.max(1.23, window.innerHeight * 1.38 / Math.max(1, availableWidth)) };
+  }
+  if (evalMode || !isMobileViewport()) return { targetOffsetY: 0, distScale: 1 };
   if (activeChar.id === 'quadrix-board') {
     return isOpen ? { targetOffsetY: -0.34, distScale: 0.96 } : { targetOffsetY: 0.02, distScale: 0.64 };
   }
@@ -355,10 +359,22 @@ function getCameraMobileFramingOpts(): { targetOffsetY: number; distScale: numbe
   return isOpen ? { targetOffsetY: -0.32, distScale: 1.38 } : { targetOffsetY: 0.04, distScale: 1 };
 }
 
+function updateCameraProjection() {
+  if (activeChar.id === 'corvette' && !evalMode && !isMobileViewport() && !panel.classList.contains('collapsed')) {
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
+    const sidePanelWidth = width - panel.getBoundingClientRect().left;
+    camera.setViewOffset(width, height, sidePanelWidth / 2, 0, width, height);
+  } else {
+    camera.clearViewOffset();
+  }
+}
+
 function setMobilePanelOpen(open: boolean) {
-  const prev = getCameraMobileFramingOpts();
+  const prev = getCameraFramingOpts();
   panel.classList.toggle('collapsed', !open);
-  const next = getCameraMobileFramingOpts();
+  updateCameraProjection();
+  const next = getCameraFramingOpts();
   const deltaY = next.targetOffsetY - prev.targetOffsetY;
   const ratio = next.distScale / prev.distScale;
   if (Math.abs(deltaY) > 1e-4 || Math.abs(ratio - 1) > 1e-4) {
@@ -462,7 +478,7 @@ function stopCinematic(resetCamera = true) {
   controls.enabled = cinematicControlsWereEnabled;
   setCinematicButtonState(false);
   if (resetCamera) {
-    studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
+    studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
   }
 }
 
@@ -472,16 +488,16 @@ function startCinematic() {
     return;
   }
   const { heroPos, targetY, dist } = activeChar.cameraFraming;
-  const mobileFraming = getCameraMobileFramingOpts();
+  const framing = getCameraFramingOpts();
   const basePortraitScale =
     camera.aspect < 0.92 ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1.0, 1.85) : 1.0;
-  const framingScale = basePortraitScale * mobileFraming.distScale;
+  const framingScale = basePortraitScale * framing.distScale;
   cinematicActive = true;
   cinematicElapsed = 0;
   cinematicStartAngle = Math.atan2(heroPos[0], heroPos[2]);
   cinematicRadius = Math.max(0.55, dist * framingScale);
-  cinematicHeight = targetY + (heroPos[1] - targetY) * framingScale + mobileFraming.targetOffsetY;
-  cinematicTargetY = targetY + mobileFraming.targetOffsetY;
+  cinematicHeight = targetY + (heroPos[1] - targetY) * framingScale + framing.targetOffsetY;
+  cinematicTargetY = targetY + framing.targetOffsetY;
   cinematicTarget.set(0, cinematicTargetY, 0);
   cinematicControlsWereEnabled = controls.enabled;
   controls.enabled = false;
@@ -510,7 +526,7 @@ camButtons.forEach((btn) => {
     stopCinematic();
     const cam = btn.dataset.cam as CameraPreset;
     activeView = cam;
-    studio.applyCameraPreset(cam, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
+    studio.applyCameraPreset(cam, controls, activeChar.cameraFraming, getCameraFramingOpts());
     setActiveCamButton(cam);
   });
 });
@@ -520,7 +536,9 @@ const mobileQuickAnimBtn = document.getElementById('mobile-quick-anim') as HTMLB
 const animButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anim]'));
 const syncMobileQuickAnim = () => {
   const isWalking = !manualMode && activeClip === 'walk';
-  mobileQuickAnimBtn.textContent = isWalking ? '⏹ A-Poz' : '▶ Yürüyüş';
+  mobileQuickAnimBtn.textContent = activeChar.id === 'corvette'
+    ? isWalking ? 'Durdur / Stop' : 'Tekerlekleri Döndür / Spin Wheels'
+    : isWalking ? '⏹ A-Poz' : '▶ Yürüyüş';
   mobileQuickAnimBtn.classList.toggle('active', isWalking);
 };
 const setActiveAnimButton = (id: string) => {
@@ -790,7 +808,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   setPointer(ev);
   raycaster.setFromCamera(pointer, camera);
   const hits = raycaster.intersectObjects(pickableMeshes, false);
-  const firstHit = hits[0];
+  const firstHit = hits.find((hit) => isObjectChainVisible(hit.object));
   hoveredMesh = (firstHit?.object as THREE.Mesh | undefined) ?? null;
 
   if (hoveredMesh && firstHit) {
@@ -814,11 +832,14 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   setPointer(ev);
   raycaster.setFromCamera(pointer, camera);
   const hits = raycaster.intersectObjects(pickableMeshes, false);
-  const firstHit = hits[0];
+  const firstHit = hits.find((hit) => isObjectChainVisible(hit.object));
   if (!firstHit) return;
 
   const hitMesh = firstHit.object as THREE.Mesh;
-  activeChar.runtime.handleClickHit?.(firstHit);
+  if (activeChar.runtime.handleClickHit?.(firstHit)) {
+    manualMode = false;
+    syncMobileQuickAnim();
+  }
   const info = resolveIntersectionInfo(firstHit);
   selectedInfo.innerHTML = `<strong>Parça:</strong> <code>${info.partName}</code> (mesh: <code>${hitMesh.name}</code>)<br/><strong>Malzeme:</strong> <code>${info.materialName}</code>${info.jointId ? ` · <strong>Eklem:</strong> <code>${info.jointId}</code>` : ''}`;
   if (info.jointId) selectJoint(info.jointId);
@@ -837,7 +858,8 @@ function isObjectChainVisible(obj: THREE.Object3D): boolean {
 }
 
 function getActivePickables(): THREE.Mesh[] {
-  return Object.values(activeChar.runtime.meshes).filter((m) => isObjectChainVisible(m));
+  const meshes = Object.values(activeChar.runtime.meshes);
+  return activeChar.id === 'corvette' ? meshes : meshes.filter((m) => isObjectChainVisible(m));
 }
 
 function computeStats() {
@@ -976,7 +998,7 @@ function syncTetrisHudFromSnapshot(snap: TetrisSnapshot) {
 quadrixBoardBuilt.setOnStateChange(syncTetrisHudFromSnapshot);
 
 function syncCorvetteHudFromState(st: CorvetteInteractiveState) {
-  const allOpen = st.doorL && st.doorR && st.hood && st.rearHatch;
+  const allOpen = st.doorL && st.doorR && st.hood && st.rearHatch && !st.roofClosed;
   corvetteActionBtns.forEach((btn) => {
     const act = btn.dataset.cact;
     if (act === 'doorL') btn.classList.toggle('active', st.doorL);
@@ -995,6 +1017,10 @@ function syncCorvetteHudFromState(st: CorvetteInteractiveState) {
       btn.textContent = allOpen ? 'Hepsini Kapat' : 'Hepsini Aç';
     }
   });
+  if (activeChar.id === 'corvette') {
+    optSpecial.checked = st.lightsOn;
+    specialOptionState.corvette = st.lightsOn;
+  }
 }
 
 corvetteBuilt.setOnStateChange(syncCorvetteHudFromState);
@@ -1004,9 +1030,11 @@ corvetteActionBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
     const act = btn.dataset.cact;
     if (!act) return;
+    manualMode = false;
+    syncMobileQuickAnim();
     if (act === 'all') {
       const st = corvetteBuilt.getInteractiveState();
-      const allOpen = st.doorL && st.doorR && st.hood && st.rearHatch;
+      const allOpen = st.doorL && st.doorR && st.hood && st.rearHatch && !st.roofClosed;
       corvetteBuilt.setAllOpen(!allOpen);
     } else if (act === 'steer') {
       const cur = corvetteBuilt.getInteractiveState().steerDeg;
@@ -1062,7 +1090,7 @@ function selectQuadrixPiece(pieceId: QuadrixFilterId) {
     quadrixEntry.contactShadowConfig.positions,
     quadrixEntry.contactShadowConfig.size,
   );
-  studio.applyCameraPreset(activeView, controls, quadrixEntry.cameraFraming, getCameraMobileFramingOpts());
+  studio.applyCameraPreset(activeView, controls, quadrixEntry.cameraFraming, getCameraFramingOpts());
   updateStatsUI();
 }
 
@@ -1071,6 +1099,8 @@ function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
   charTitleEl.textContent = activeChar.label;
   charButtons.forEach((b) => b.classList.toggle('active', b.dataset.char === activeChar.id));
   syncQuadrixSubbarUI();
+  syncMobileQuickAnim();
+  updateCameraProjection();
 
   // Special toggle
   optSpecialLabel.textContent = activeChar.specialToggle.label;
@@ -1109,7 +1139,7 @@ function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
     activeChar.contactShadowConfig.positions,
     activeChar.contactShadowConfig.size,
   );
-  studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
+  studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
 
   if (opts?.pose) {
     manualMode = false;
@@ -1259,9 +1289,11 @@ qpieceButtons.forEach((btn) => {
 corvetteBuilt.setOnModelLoaded(() => {
   attachPivotMarkers(corvetteEntry);
   if (activeChar.id === 'corvette') {
+    pickableMeshes = getActivePickables();
     applyPivotVisibility(optPivots.checked);
     applyWireframeState(optWire.checked);
     populateJointSelect();
+    selectJoint(selectedJointId);
     updateStatsUI();
     renderer.render(scene, camera);
   }
@@ -1322,7 +1354,7 @@ syncCharacterUI({ pose: initialPoseParam });
     }
     activeView = view;
     setActiveCamButton(view);
-    studio.applyCameraPreset(view, controls, activeChar.cameraFraming);
+    studio.applyCameraPreset(view, controls, activeChar.cameraFraming, getCameraFramingOpts());
     renderer.render(scene, camera);
   },
   playCinematic: () => {
@@ -1457,19 +1489,20 @@ window.addEventListener('resize', () => {
   syncDesktopPanelTop();
   const mobileNow = isMobileViewport();
   camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  camera.updateProjectionMatrix();
+  updateCameraProjection();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   transformControls.setSize(mobileNow ? 0.78 : 0.52);
 
   const portraitNow = camera.aspect < 0.92;
   const layoutChanged = mobileNow !== lastMobileMode || portraitNow !== lastPortraitMode;
-  if (layoutChanged || (mobileNow && activeChar.id === 'luna')) {
+  if (layoutChanged || activeChar.id === 'corvette' || (mobileNow && activeChar.id === 'luna')) {
     if (!evalMode && mobileNow !== lastMobileMode) {
       panel.classList.toggle('collapsed', mobileNow);
     }
     lastMobileMode = mobileNow;
     lastPortraitMode = portraitNow;
-    studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraMobileFramingOpts());
+    updateCameraProjection();
+    studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
   }
 });
