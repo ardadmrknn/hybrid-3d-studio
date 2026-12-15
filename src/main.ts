@@ -15,7 +15,7 @@ import {
 } from './corvette/buildCorvetteERay.ts';
 import type { QuadrixFilterId } from './quadrix/materials.ts';
 import type { TetrisSnapshot } from './quadrix/tetrisEngine.ts';
-import { createStudioScene, type CameraPreset, type LightingPreset } from './robot/sceneSetup.ts';
+import { createStudioScene, type CameraPreset, type FootContactAnchor, type LightingPreset } from './robot/sceneSetup.ts';
 import type {
   AnimationClipId,
   CharacterEntry,
@@ -1271,6 +1271,35 @@ function selectQuadrixPiece(pieceId: QuadrixFilterId) {
   updateStatsUI();
 }
 
+const footContactAnchors = new WeakMap<CharacterEntry, FootContactAnchor[]>();
+
+function prepareFootContactAnchors(entry: CharacterEntry) {
+  const { id, runtime, root, contactShadowConfig } = entry;
+  const left = runtime.nodes[id === 'robot' ? 'boot-l' : `${id}-foot_l`];
+  const right = runtime.nodes[id === 'robot' ? 'boot-r' : `${id}-foot_r`];
+  if (!left || !right) return;
+
+  // Capture neutral local anchors without changing the selected pose or animation.
+  const nodes = new Set([root, ...Object.values(runtime.joints).map(joint => joint.node)]);
+  const liveTransforms = Array.from(nodes, node => ({ node, position: node.position.clone(), rotation: node.quaternion.clone() }));
+  runtime.applyPosePreset('a-pose');
+  const body = runtime.nodes[`${id}-body`];
+  if (body) body.position.y = 0;
+  const halfFootLength = contactShadowConfig.size[1] / 4;
+  footContactAnchors.set(entry, [left, right].map((node, index) => {
+    const [x, y, z] = contactShadowConfig.positions[index];
+    return {
+      node,
+      heel: node.worldToLocal(new THREE.Vector3(x, y, z - halfFootLength)),
+      toe: node.worldToLocal(new THREE.Vector3(x, y, z + halfFootLength)),
+    };
+  }));
+  for (const { node, position, rotation } of liveTransforms) {
+    node.position.copy(position);
+    node.quaternion.copy(rotation);
+  }
+}
+
 function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
   document.body.dataset.theme = activeChar.id;
   charTitleEl.textContent = activeChar.label;
@@ -1316,6 +1345,7 @@ function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
   studio.setContactShadowLayout(
     activeChar.contactShadowConfig.positions,
     activeChar.contactShadowConfig.size,
+    footContactAnchors.get(activeChar),
   );
   studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
 
@@ -1492,8 +1522,10 @@ corvetteBuilt.setOnModelLoaded(() => {
 });
 
 const refreshOnGlbReady = (entry: CharacterEntry) => {
+  prepareFootContactAnchors(entry);
   attachPivotMarkers(entry);
   if (activeChar.id === entry.id) {
+    studio.setContactShadowLayout(entry.contactShadowConfig.positions, entry.contactShadowConfig.size, footContactAnchors.get(entry));
     pickableMeshes = getActivePickables();
     applyPivotVisibility(optPivots.checked);
     applyWireframeState(optWire.checked);
@@ -1508,6 +1540,7 @@ lunaBuilt.setOnModelLoaded(() => refreshOnGlbReady(lunaEntry));
 kitsuneBuilt.setOnModelLoaded(() => refreshOnGlbReady(kitsuneEntry));
 
 // Initialize the interface before fetching the selected model.
+prepareFootContactAnchors(robotEntry);
 syncCharacterUI({ pose: initialPoseParam });
 void loadSelectedModel(initialCharParam);
 

@@ -11,6 +11,12 @@ export interface CameraFraming {
   heroPos: [number, number, number];
 }
 
+export interface FootContactAnchor {
+  node: THREE.Object3D;
+  heel: THREE.Vector3;
+  toe: THREE.Vector3;
+}
+
 export interface SceneRig {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -29,7 +35,11 @@ export interface SceneRig {
     framing?: CameraFraming,
     options?: { targetOffsetY?: number; distScale?: number },
   ) => void;
-  setContactShadowLayout: (positions: [number, number, number][], size: [number, number]) => void;
+  setContactShadowLayout: (
+    positions: [number, number, number][],
+    size: [number, number],
+    feet?: readonly FootContactAnchor[],
+  ) => void;
   setGridVisible: (visible: boolean) => void;
   setShadowCacheEnabled: (enabled: boolean) => void;
   dispose: () => void;
@@ -154,6 +164,33 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
   const contactBlob = new THREE.Group();
   contactBlob.add(contactBlobL, contactBlobR);
   scene.add(contactBlob);
+  const contactPlanes = [contactBlobL, contactBlobR];
+  const floorRotation = contactBlobL.quaternion.clone();
+  const floorNormal = new THREE.Vector3(0, 1, 0);
+  const heelPoint = new THREE.Vector3();
+  const toePoint = new THREE.Vector3();
+  let contactFeet: readonly FootContactAnchor[] | undefined;
+  let contactPlaneScaleX = 1;
+  let contactPlaneScaleY = 1;
+  contactPlanes.forEach((plane, index) => {
+    plane.onBeforeRender = () => {
+      const foot = contactFeet?.[index];
+      if (!foot) return;
+      // The renderer has updated the rig's world matrices before drawing the floor.
+      heelPoint.copy(foot.heel).applyMatrix4(foot.node.matrixWorld);
+      toePoint.copy(foot.toe).applyMatrix4(foot.node.matrixWorld);
+      const clearance = Math.min(heelPoint.y, toePoint.y) - plane.position.y;
+      const fade = THREE.MathUtils.smoothstep(clearance, 0.008, 0.145);
+      const spread = 1 + 0.55 * fade;
+      plane.position.x = (heelPoint.x + toePoint.x) / 2;
+      plane.position.z = (heelPoint.z + toePoint.z) / 2;
+      const yaw = Math.atan2(toePoint.x - heelPoint.x, toePoint.z - heelPoint.z);
+      plane.quaternion.setFromAxisAngle(floorNormal, yaw).multiply(floorRotation);
+      plane.scale.set(contactPlaneScaleX * spread, contactPlaneScaleY * spread, 1);
+      plane.material.opacity = 1 - 0.9 * fade;
+      plane.updateMatrixWorld();
+    };
+  });
 
   const gridHelper = new THREE.GridHelper(2.4, 24, 0x8b8d94, 0xa8aab2);
   gridHelper.position.y = 0.0002;
@@ -234,22 +271,21 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
   const setContactShadowLayout = (
     positions: [number, number, number][],
     size: [number, number],
+    feet?: readonly FootContactAnchor[],
   ) => {
-    const sx = size[0] / 0.22;
-    const sy = size[1] / 0.28;
-    if (positions[0]) {
-      contactBlobL.position.set(positions[0][0], positions[0][1], positions[0][2]);
-      contactBlobL.scale.set(sx, sy, 1);
-      contactBlobL.visible = true;
-    } else {
-      contactBlobL.visible = false;
-    }
-    if (positions[1]) {
-      contactBlobR.position.set(positions[1][0], positions[1][1], positions[1][2]);
-      contactBlobR.scale.set(sx, sy, 1);
-      contactBlobR.visible = true;
-    } else {
-      contactBlobR.visible = false;
+    contactFeet = feet;
+    contactPlaneScaleX = size[0] / 0.22;
+    contactPlaneScaleY = size[1] / 0.28;
+    for (let index = 0; index < contactPlanes.length; index++) {
+      const plane = contactPlanes[index];
+      const position = positions[index];
+      plane.visible = Boolean(position);
+      plane.frustumCulled = !feet?.[index];
+      if (!position) continue;
+      plane.position.fromArray(position);
+      plane.quaternion.copy(floorRotation);
+      plane.scale.set(contactPlaneScaleX, contactPlaneScaleY, 1);
+      plane.material.opacity = 1;
     }
   };
 
