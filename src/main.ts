@@ -531,6 +531,11 @@ function stopCinematic(resetCamera = true) {
   if (resetCamera) {
     studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
   }
+  const joint = activeChar.runtime.joints[selectedJointId];
+  if (gizmoEnabled && joint && isObjectChainVisible(joint.node)) {
+    transformControls.attach(joint.node);
+    gizmoHelper.visible = true;
+  }
 }
 
 function startCinematic() {
