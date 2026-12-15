@@ -1300,14 +1300,20 @@ function triggerTetrisAction(act: string) {
   quadrixBoardBuilt.syncVisuals(true);
 }
 
-tetrisToggleBtn.addEventListener('click', () => {
+function focusTetrisFromPointer(event: MouseEvent) {
+  if (event.detail > 0) renderer.domElement.focus({ preventScroll: true });
+}
+
+tetrisToggleBtn.addEventListener('click', (event) => {
   quadrixBoardBuilt.engine.toggleStartPause();
   quadrixBoardBuilt.syncVisuals(true);
+  focusTetrisFromPointer(event);
 });
 
-tetrisRestartBtn.addEventListener('click', () => {
+tetrisRestartBtn.addEventListener('click', (event) => {
   quadrixBoardBuilt.engine.restart();
   quadrixBoardBuilt.syncVisuals(true);
+  focusTetrisFromPointer(event);
 });
 
 function readTetrisSeed(): number | undefined {
@@ -1321,17 +1327,19 @@ function readTetrisSeed(): number | undefined {
   return seed;
 }
 
-tetrisSeedApplyBtn.addEventListener('click', () => {
+tetrisSeedApplyBtn.addEventListener('click', (event) => {
   const seed = readTetrisSeed();
   if (tetrisSeedInput.value.trim() && seed === undefined) return;
-  quadrixBoardBuilt.engine.restart(seed);
+  quadrixBoardBuilt.engine.restart(seed ?? null);
   quadrixBoardBuilt.syncVisuals(true);
+  focusTetrisFromPointer(event);
 });
 
 tpadButtons.forEach((btn) => {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', (event) => {
     const act = btn.dataset.tact;
     if (act) triggerTetrisAction(act);
+    focusTetrisFromPointer(event);
   });
 });
 
@@ -1341,6 +1349,7 @@ window.addEventListener('keydown', (ev) => {
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
   const code = ev.code;
+  if (code === 'Space' && tag === 'BUTTON') return;
   if (code === 'ArrowLeft' || code === 'KeyA') {
     ev.preventDefault();
     triggerTetrisAction('left');
@@ -1484,7 +1493,7 @@ void loadSelectedModel(initialCharParam);
       quadrixBoardBuilt.engine.pause();
       quadrixBoardBuilt.syncVisuals(true);
     },
-    restart: (seed?: number) => {
+    restart: (seed?: number | null) => {
       quadrixBoardBuilt.engine.restart(seed);
       quadrixBoardBuilt.syncVisuals(true);
     },
@@ -1554,6 +1563,7 @@ function animate() {
   const delta = timer.getDelta();
   const elapsed = timer.getElapsed();
 
+  if (activeChar.id === 'quadrix-board') quadrixBoardBuilt.updateGame(delta);
   if (!manualMode) {
     activeChar.animator.update(delta * animSpeed, elapsed);
   }

@@ -91,6 +91,7 @@ export interface QuadrixBoardBuiltModel {
   engine: QuadrixTetrisEngine;
   createExportRoot: () => THREE.Group;
   syncVisuals: (force?: boolean) => void;
+  updateGame: (deltaSec: number) => void;
   setOnStateChange: (cb: (snap: TetrisSnapshot) => void) => void;
 }
 
@@ -635,10 +636,7 @@ export function createQuadrixBoardModel(opts?: {
     stopAll: () => {
       mixer.stopAllAction();
     },
-    update: (deltaSec: number, elapsedSec?: number) => {
-      engine.tick(deltaSec * 1000);
-      syncVisuals(false);
-
+    update: (_deltaSec: number, elapsedSec?: number) => {
       const t = elapsedSec ?? 0;
       neonTrimMat.emissiveIntensity = 1.35 + Math.sin(t * 2.6) * 0.28;
 
@@ -691,6 +689,10 @@ export function createQuadrixBoardModel(opts?: {
     engine,
     createExportRoot,
     syncVisuals,
+    updateGame: (deltaSec) => {
+      engine.tick(deltaSec * 1000);
+      syncVisuals();
+    },
     setOnStateChange: (cb) => {
       onStateChange = cb;
       cb(engine.getSnapshot());

@@ -172,9 +172,9 @@ export class QuadrixTetrisEngine {
     return this.status;
   }
 
-  public resetToReady(seed?: number): void {
+  public resetToReady(seed?: number | null): void {
     if (seed !== undefined) {
-      this.seed = normalizeSeed(seed);
+      this.seed = seed === null ? null : normalizeSeed(seed);
     }
     this.randomState = this.seed ?? 0;
     this.grid = Array.from({ length: TOTAL_ROWS }, () =>
@@ -228,7 +228,7 @@ export class QuadrixTetrisEngine {
     }
   }
 
-  public restart(seed?: number): void {
+  public restart(seed?: number | null): void {
     this.resetToReady(seed);
     this.status = 'playing';
     this.dirty = true;
