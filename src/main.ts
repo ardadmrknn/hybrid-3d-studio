@@ -285,6 +285,7 @@ const specialOptionState: Record<CharacterId, boolean> = {
 };
 
 let activeChar: CharacterEntry = characters[initialCharParam];
+studio.setShadowCacheEnabled(activeChar.id === 'corvette');
 let activeView: CameraPreset = initialViewParam;
 let activeClip: AnimationClipId = initialPoseParam;
 scene.add(activeChar.root);
@@ -1348,6 +1349,7 @@ function switchCharacter(id: CharacterId, opts?: { pose?: PosePreset }) {
   pendingHover = null;
   scene.remove(activeChar.root);
   activeChar = nextEntry;
+  studio.setShadowCacheEnabled(activeChar.id === 'corvette');
   scene.add(activeChar.root);
   if (activeChar.id === 'quadrix-board' && !evalMode) {
     activeView = 'front';

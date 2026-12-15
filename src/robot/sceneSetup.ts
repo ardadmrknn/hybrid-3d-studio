@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createStaticShadowCache } from './staticShadowCache.ts';
 
 export type LightingPreset = 'reference' | 'hangar' | 'grazing' | 'cinematic';
 export type CameraPreset = 'front' | 'back' | 'right' | 'left' | 'hero';
@@ -30,6 +31,7 @@ export interface SceneRig {
   ) => void;
   setContactShadowLayout: (positions: [number, number, number][], size: [number, number]) => void;
   setGridVisible: (visible: boolean) => void;
+  setShadowCacheEnabled: (enabled: boolean) => void;
   dispose: () => void;
 }
 
@@ -293,6 +295,7 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
 
   applyLightingPreset('reference');
   applyCameraPreset('hero');
+  const shadowCache = createStaticShadowCache(renderer, scene, keyLight);
 
   return {
     scene,
@@ -313,7 +316,9 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
     setGridVisible: (v: boolean) => {
       gridHelper.visible = v;
     },
+    setShadowCacheEnabled: shadowCache.setEnabled,
     dispose: () => {
+      shadowCache.dispose();
       canvas.removeEventListener('webglcontextrestored', restoreEnvironment);
       environment.dispose();
       contactTex.dispose();
