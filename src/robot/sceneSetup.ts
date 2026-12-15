@@ -68,13 +68,28 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xc8c7c8);
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const roomEnv = new RoomEnvironment();
-  const envTexture = pmrem.fromScene(roomEnv, 0.04).texture;
-  roomEnv.dispose();
-  pmrem.dispose();
-  scene.environment = envTexture;
+  const createEnvironment = () => {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    try {
+      return pmrem.fromScene(room, 0.04);
+    } finally {
+      room.dispose();
+      pmrem.dispose();
+    }
+  };
+  let environment = createEnvironment();
+  scene.environment = environment.texture;
   scene.environmentIntensity = 0.72;
+
+  // The GPU-generated environment has no source pixels to reupload after a loss.
+  const restoreEnvironment = () => {
+    const previous = environment;
+    environment = createEnvironment();
+    scene.environment = environment.texture;
+    previous.dispose();
+  };
+  canvas.addEventListener('webglcontextrestored', restoreEnvironment);
 
   const aspect = (canvas.clientWidth || window.innerWidth) / Math.max(1, canvas.clientHeight || window.innerHeight);
   const camera = new THREE.PerspectiveCamera(32, aspect, 0.05, 50);
@@ -283,7 +298,9 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
     scene,
     camera,
     renderer,
-    envTexture,
+    get envTexture() {
+      return environment.texture;
+    },
     keyLight,
     fillLight,
     rimLight,
@@ -297,7 +314,8 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
       gridHelper.visible = v;
     },
     dispose: () => {
-      envTexture.dispose();
+      canvas.removeEventListener('webglcontextrestored', restoreEnvironment);
+      environment.dispose();
       contactTex.dispose();
       shadowPlane.geometry.dispose();
       (shadowPlane.material as THREE.Material).dispose();

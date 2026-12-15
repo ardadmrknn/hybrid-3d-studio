@@ -751,6 +751,7 @@ const optWire = document.getElementById('opt-wire') as HTMLInputElement;
 const modelLoad = document.getElementById('model-load')!;
 const modelLoadStatus = document.getElementById('model-load-status')!;
 const modelLoadRetry = document.getElementById('model-load-retry') as HTMLButtonElement;
+const rendererStatus = document.getElementById('renderer-status')!;
 const exportGlbBtn = document.getElementById('export-glb') as HTMLButtonElement;
 const exportManifestBtn = document.getElementById('export-manifest') as HTMLButtonElement;
 
@@ -779,6 +780,19 @@ async function loadSelectedModel(id: CharacterId) {
 }
 
 modelLoadRetry.addEventListener('click', () => void loadSelectedModel(activeChar.id));
+
+canvas.addEventListener('webglcontextlost', () => {
+  rendererStatus.hidden = false;
+  if (activeChar.id === 'quadrix-board' && quadrixBoardBuilt.engine.getStatus() === 'playing') {
+    quadrixBoardBuilt.engine.pause();
+    quadrixBoardBuilt.syncVisuals(true);
+  }
+});
+
+canvas.addEventListener('webglcontextrestored', () => {
+  rendererStatus.hidden = true;
+  renderer.render(scene, camera);
+});
 
 optSpecial.addEventListener('change', () => {
   const checked = optSpecial.checked;
