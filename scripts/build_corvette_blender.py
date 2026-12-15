@@ -544,7 +544,7 @@ def eval_station_profile(y: float):
     if fa is not None:
         z_low = fa
         x_edge = x_max
-        x_lip = x_max - 0.125
+        x_lip = x_max - 0.058
     elif ra is not None:
         z_low = ra
         x_edge = x_max
@@ -555,8 +555,8 @@ def eval_station_profile(y: float):
         x_lip = x_edge - 0.024
     elif y > 1.85:
         t = (y - 1.85) / 0.42
-        z_low = 0.210 + t * 0.048
-        x_edge = x_max * 0.965
+        z_low = 0.305 + t * 0.070
+        x_edge = x_max * (0.965 - 0.012 * t)
         x_lip = x_edge - 0.055
     else:
         z_low = 0.155
@@ -647,7 +647,7 @@ def eval_station_profile(y: float):
     elif y > 2.24:
         # Progressive lower rear tuck (-85mm into diffuser) + softly curved outer quarter corners!
         tail_pts = [
-            (0.80, -0.085, 0.258), (0.89, -0.045, 0.365), (0.950, 0.0, 0.545), (0.940, 0.0, 0.720),
+            (0.846, -0.084, 0.346), (0.925, -0.028, 0.418), (0.950, 0.0, 0.545), (0.940, 0.0, 0.720),
             (0.895, 0.0, 0.880), (0.60, 0.0, 0.875), (0.40, 0.0, 0.865), (0.24, 0.0, 0.854), (0.0, 0.0, 0.848),
         ]
         for idx_t, (tx_val, ty_tuck, tz_val) in enumerate(tail_pts):
@@ -873,36 +873,36 @@ def project_grid_z_down(grid_pts, bvh: BVHTree, z_offset: float = 0.003):
     return out
 
 
-def build_upper_wheelwell_arch(name: str, cx: float, cy: float, cz: float, radius: float, depth: float, mat, parent, bvh_body=None):
+def build_upper_wheelwell_arch(name: str, cx: float, cy: float, cz: float, radius: float, depth: float, mat, parent, bvh_body=None, depth_samples=1, paint_margin=0.003):
     bm = bmesh.new()
     segs = 32
     half_d = depth * 0.5
     ang_start = -math.radians(42)
     ang_end = math.radians(222)
-    ring_in = []
-    ring_out = []
-
     def safe_z(px: float, py: float, pz: float) -> float:
         if bvh_body is not None and pz > cz + 0.06:
             hit, _, _, _ = bvh_body.ray_cast(Vector((px, py, 1.5)), Vector((0.0, 0.0, -1.0)), 1.5)
             if hit is not None and hit.z > cz:
-                return min(pz, hit.z - 0.003)
+                return min(pz, hit.z - paint_margin)
         return pz
 
+    side = math.copysign(1.0, cx)
+    xin, xout = cx - side * half_d, cx + side * half_d
+    rings = [[] for _ in range(depth_samples + 1)]
     for i in range(segs + 1):
         a = ang_start + (ang_end - ang_start) * (i / segs)
         py = cy - math.cos(a) * radius
         pz_raw = max(0.138, cz + math.sin(a) * radius)
-        xin = cx - half_d if cx >= 0 else cx + half_d
-        xout = cx + half_d if cx >= 0 else cx - half_d
-        ring_in.append(bm.verts.new((xin, py, safe_z(xin, py, pz_raw))))
-        ring_out.append(bm.verts.new((xout, py, safe_z(xout, py, pz_raw))))
-    for i in range(segs):
-        bm.faces.new((ring_in[i], ring_out[i], ring_out[i + 1], ring_in[i + 1]))
-    xin = cx - half_d if cx >= 0 else cx + half_d
+        for across, ring in enumerate(rings):
+            x = xin + (xout - xin) * across / depth_samples
+            ring.append(bm.verts.new((x, py, safe_z(x, py, pz_raw))))
+    for inner, outer in zip(rings, rings[1:]):
+        for i in range(segs):
+            bm.faces.new((inner[i], outer[i], outer[i + 1], inner[i + 1]))
     center_v = bm.verts.new((xin, cy, 0.138))
     for i in range(segs):
-        bm.faces.new((center_v, ring_in[i + 1], ring_in[i]))
+        bm.faces.new((center_v, rings[0][i + 1], rings[0][i]))
+
     return finalize_bmesh_object(name, bm, mat, parent=parent, smooth=True)
 
 
@@ -1306,7 +1306,7 @@ def build_corvette():
     for iu in range(11):
         x = (iu / 10.0) * 0.74
         yn = front_nose_y(x) + 0.04
-        ut_grid.append([(x, yn, 0.140), (x, -1.55, 0.155)])
+        ut_grid.append([(x, yn, 0.140), (x, -1.55 - 0.18 * (x / 0.74) ** 2, 0.155)])
     make_mirrored_shell("corvette-front-undertray", ut_grid, mats["matte_dark"], chassis, subsurf=0, solidify=0.020)
     make_box("corvette-grille-eray-bar", (0.70, 0.018, 0.014), mats["carbon"], chassis, (0.0, front_nose_y(0.0) + 0.025, 0.268), bevel=0.003)
 
@@ -1349,8 +1349,8 @@ def build_corvette():
         make_box(f"corvette-rocker-{tag}", (0.084, 1.84, 0.032), mats["carbon"], chassis, (side * 0.896, 0.04, 0.145), bevel=0.008)
         make_box(f"corvette-rocker-wing-{tag}", (0.048, 0.16, 0.032), mats["carbon"], chassis, (side * 0.896, 0.96, 0.148), rot=(0.06, 0, side * 0.04), bevel=0.006)
         # Wheelwell liners seated cleanly below raised fender crest (zero tire/liner poke-through!)
-        build_upper_wheelwell_arch(f"corvette-wheelwell-f-{tag}", side * 0.79, -1.29, 0.34, 0.382, 0.17, mats["matte_dark"], chassis, bvh_body=bvh_body)
-        build_upper_wheelwell_arch(f"corvette-wheelwell-r-{tag}", side * 0.82, 1.433, 0.362, 0.428, 0.19, mats["matte_dark"], chassis, bvh_body=bvh_body)
+        build_upper_wheelwell_arch(f"corvette-wheelwell-f-{tag}", side * 0.6975, -1.29, 0.34, 0.426, 0.355, mats["matte_dark"], chassis, bvh_body=master_bvh, depth_samples=8, paint_margin=0.015)
+        build_upper_wheelwell_arch(f"corvette-wheelwell-r-{tag}", side * 0.785, 1.433, 0.362, 0.428, 0.26, mats["matte_dark"], chassis, bvh_body=bvh_body)
 
     # ==================== 3. SLOPED SEALED FRUNK TUB (0 HOOD LEAKS!), HEADLIGHTS & NOSE EMBLEM ====================
     # Sample exact closed hood height cleanly so frunk tub walls & seal sit 38mm safely BELOW closed hood!
@@ -1570,17 +1570,44 @@ def build_corvette():
         make_box(f"corvette-door-speaker-{tag}", (0.014, 0.15, 0.12), mats["satin_trim"], piv, (x_spk, 0.22, -0.11), bevel=0.006)
         x_hdl = door_in_x(-0.36, 0.60, 0.044)
         make_box(f"corvette-door-handle-{tag}", (0.016, 0.11, 0.024), mats["engine_alloy"], piv, (x_hdl, 0.28, 0.12), bevel=0.004)
-        make_box(f"corvette-mirror-stalk-{tag}", (0.118, 0.056, 0.034), mats["carbon"], piv, (side * 0.033, 0.08, 0.258), rot=(0, side * -0.22, side * -0.28), bevel=0.008)
-        bm_mir = bmesh.new()
-        v_pts = [
-            (-0.140, -0.098, -0.054), (0.110, -0.112, -0.042), (0.158, 0.092, -0.040), (-0.104, 0.104, -0.038),
-            (-0.122, -0.066,  0.060), (0.098, -0.080,  0.056), (0.148, 0.096,  0.052), (-0.096, 0.108,  0.052),
-        ]
-        mv = [bm_mir.verts.new((side * px, py, pz)) for (px, py, pz) in v_pts]
-        faces_idx = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
-        for fi in faces_idx:
-            bm_mir.faces.new([mv[k] for k in (fi if side > 0 else reversed(fi))])
-        finalize_bmesh_object(f"corvette-mirror-cap-{tag}", bm_mir, mats["paint"], piv, loc=(side * 0.127, 0.12, 0.295), subsurf_levels=0, bevel_width=0.015)
+        make_box(f"corvette-mirror-stalk-{tag}", (0.152, 0.061, 0.066), mats["carbon"], piv, (side * 0.041, 0.085, 0.257), rot=(0, side * -0.22, side * -0.25), bevel=0.012)
+
+        mirror_origin = (side * 0.127, 0.104, 0.303)
+        mirror_sections = (
+            (-0.085, -0.032, 0.049, 0.017),
+            (-0.058, -0.016, 0.084, 0.029),
+            (-0.005, -0.006, 0.111, 0.043),
+            (0.033, 0.000, 0.107, 0.041),
+            (0.049, 0.002, 0.102, 0.038),
+        )
+
+        def mirror_ring(mesh, section, scale=1.0, advance=0.0):
+            y, cx, width, height = section
+            verts = []
+            for index in range(16):
+                angle = math.tau * index / 16
+                c, s = math.cos(angle), math.sin(angle)
+                x = cx + width * scale * math.copysign(abs(c) ** .76, c)
+                z = height * scale * math.copysign(abs(s) ** .82, s)
+                verts.append(mesh.verts.new((side * x, y + advance - 0.14 * x, z - 0.09 * x)))
+            return verts
+
+        mirror_shell = bmesh.new()
+        rings = [mirror_ring(mirror_shell, section) for section in mirror_sections]
+        rings.append(mirror_ring(mirror_shell, mirror_sections[-1], scale=0.78, advance=-0.004))
+        mirror_shell.faces.new(rings[0] if side > 0 else tuple(reversed(rings[0])))
+        for front, rear in zip(rings, rings[1:]):
+            for index in range(len(front)):
+                nxt = (index + 1) % len(front)
+                face = (front[index], rear[index], rear[nxt], front[nxt])
+                mirror_shell.faces.new(face if side > 0 else tuple(reversed(face)))
+        mirror_shell.faces.new(tuple(reversed(rings[-1])) if side > 0 else rings[-1])
+        finalize_bmesh_object(f"corvette-mirror-cap-{tag}", mirror_shell, mats["paint"], piv, loc=mirror_origin, smooth=True, subsurf_levels=1)
+
+        mirror_glass = bmesh.new()
+        lens = mirror_ring(mirror_glass, mirror_sections[-1], scale=0.86, advance=-0.001)
+        mirror_glass.faces.new(tuple(reversed(lens)) if side > 0 else lens)
+        finalize_bmesh_object(f"corvette-mirror-glass-{tag}", mirror_glass, mats["emblem_silver"], piv, loc=mirror_origin, solidify_thickness=0.009, solidify_offset=-1.0)
 
         # True raked frameless C8 coupe window hugging A-pillar & roof rail seamlessly!
         p_fb = Vector((door_in_x(-0.628, 0.733, 0.017), -0.628 - py_d, 0.733 - pz_d))

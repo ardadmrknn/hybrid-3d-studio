@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadOnDemand } from '../shared/loadOnDemand.ts';
 import { createHardtopPose, HATCH_OPEN_ANGLE, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
 import { corvetteExportNodes, createCorvetteExport, type CorvetteRestTransform } from './exportCorvette.ts';
+import { frontWheelYaw } from './steering.ts';
 import type {
   AnimationClipId,
   CharacterAnimator,
@@ -130,7 +131,8 @@ export function createCorvetteERayModel(opts?: {
   let roofPivot: THREE.Object3D | null = null;
   let glassL: THREE.Object3D | null = null;
   let glassR: THREE.Object3D | null = null;
-  let steerPivots: THREE.Object3D[] = [];
+  let frontLeft: THREE.Object3D | null = null;
+  let frontRight: THREE.Object3D | null = null;
   let spinPivots: { node: THREE.Object3D; radius: number }[] = [];
 
   let doorLRest = new THREE.Vector3();
@@ -142,6 +144,7 @@ export function createCorvetteERayModel(opts?: {
   const hardtopPose = createHardtopPose();
   let roofTravel = 0;
   let manualHatchAngle = 0;
+  let steeringAngle = 0;
   let sideWindows: { node: THREE.Mesh; scaleY: number; sillY: number; restY: number; door: THREE.Object3D }[] = [];
   let explodeFactor = 0;
   const exportRestTransforms = new Map<string, CorvetteRestTransform>();
@@ -171,6 +174,11 @@ export function createCorvetteERayModel(opts?: {
     }
   };
 
+  const syncSteering = () => {
+    if (frontLeft) frontLeft.rotation.y = frontWheelYaw(steeringAngle, 1);
+    if (frontRight) frontRight.rotation.y = frontWheelYaw(steeringAngle, -1);
+  };
+
   const syncTargetsImmediate = () => {
     if (doorLPivot) doorLPivot.rotation.y = THREE.MathUtils.degToRad(state.doorL ? -58 : 0);
     if (doorRPivot) doorRPivot.rotation.y = THREE.MathUtils.degToRad(state.doorR ? 58 : 0);
@@ -178,8 +186,8 @@ export function createCorvetteERayModel(opts?: {
     manualHatchAngle = state.rearHatch ? HATCH_OPEN_ANGLE : 0;
     roofTravel = state.roofClosed ? 0 : 1;
     syncHardtop();
-    const steerRad = THREE.MathUtils.degToRad(state.steerDeg);
-    for (const sp of steerPivots) sp.rotation.y = steerRad;
+    steeringAngle = THREE.MathUtils.degToRad(state.steerDeg);
+    syncSteering();
   };
 
   const applyExplode = (factor: number) => {
@@ -220,7 +228,7 @@ export function createCorvetteERayModel(opts?: {
   };
 
   const loader = new GLTFLoader();
-  const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb?v=htc-stow`, window.location.href).href;
+  const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb?v=8d59b44b`, window.location.href).href;
 
   const load = loadOnDemand(async () => {
     const gltf = await loader.loadAsync(glbUrl);
@@ -275,7 +283,8 @@ export function createCorvetteERayModel(opts?: {
 
     const steerFL = chassis.getObjectByName('corvette-steer-fl') ?? null;
     const steerFR = chassis.getObjectByName('corvette-steer-fr') ?? null;
-    steerPivots = [steerFL, steerFR].filter((n): n is THREE.Object3D => n !== null);
+    frontLeft = steerFL;
+    frontRight = steerFR;
 
     spinPivots = [
       { node: chassis.getObjectByName('corvette-steer-fl-spin'), radius: 0.340 * STUDIO_CAR_SCALE },
@@ -451,9 +460,8 @@ export function createCorvetteERayModel(opts?: {
       if (doorRPivot) doorRPivot.rotation.y = THREE.MathUtils.lerp(doorRPivot.rotation.y, tDoorR, alpha);
       if (hoodPivot) hoodPivot.rotation.x = THREE.MathUtils.lerp(hoodPivot.rotation.x, tHood, alpha);
       manualHatchAngle = THREE.MathUtils.lerp(manualHatchAngle, tRear, alpha);
-      for (const sp of steerPivots) {
-        sp.rotation.y = THREE.MathUtils.lerp(sp.rotation.y, tSteer, alpha);
-      }
+      steeringAngle = THREE.MathUtils.lerp(steeringAngle, tSteer, alpha);
+      syncSteering();
 
       const travelStep = Math.max(0, deltaSec) / ROOF_TRAVEL_SECONDS;
       roofTravel = THREE.MathUtils.clamp(roofTravel + (state.roofClosed ? -travelStep : travelStep), 0, 1);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createHardtopPose, HATCH_OPEN_ANGLE, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
+import { frontWheelYaw } from './steering.ts';
 
 const doorL = 'corvette-door-l';
 const doorR = 'corvette-door-r';
@@ -117,8 +118,20 @@ export function createCorvetteExport(
     clips.push(new THREE.AnimationClip('Hardtop Deploy', -1, reopen));
   }
 
-  const steering = [steerL, steerR].flatMap((name) =>
-    rotationTrack(name, [0, 0.6, 1.2, 1.8, 2.4], [0, 0.419, 0, -0.419, 0], 'y'));
+  const framesPerSteeringLeg = 18;
+  const steeringKeys = [0, 1, 0, -1, 0];
+  const totalSteeringFrames = (steeringKeys.length - 1) * framesPerSteeringLeg;
+  const steeringTimes = Array.from({ length: totalSteeringFrames + 1 }, (_, frame) => frame / 30);
+  const maxSteerAngle = THREE.MathUtils.degToRad(24);
+  const steeringSamples = steeringTimes.map((_, frame) => {
+    const leg = Math.min(Math.floor(frame / framesPerSteeringLeg), steeringKeys.length - 2);
+    const phase = frame / framesPerSteeringLeg - leg;
+    return maxSteerAngle * THREE.MathUtils.lerp(steeringKeys[leg], steeringKeys[leg + 1], phase);
+  });
+  const steering = [
+    ...rotationTrack(steerL, steeringTimes, steeringSamples.map((sample) => frontWheelYaw(sample, 1)), 'y'),
+    ...rotationTrack(steerR, steeringTimes, steeringSamples.map((sample) => frontWheelYaw(sample, -1)), 'y'),
+  ];
   if (steering.length) clips.push(new THREE.AnimationClip('Steering', -1, steering));
   return { target, animations: clips };
 }
