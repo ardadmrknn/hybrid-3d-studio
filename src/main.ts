@@ -864,12 +864,23 @@ function setPointer(ev: PointerEvent) {
   );
 }
 
-let pointerDownPos = { x: 0, y: 0 };
+const pointerPresses = new Map<number, { x: number; y: number; touch: boolean; canPick: boolean }>();
 renderer.domElement.addEventListener('pointerdown', (ev) => {
-  pointerDownPos = { x: ev.clientX, y: ev.clientY };
+  if (evalMode) return;
+  const press = { x: ev.clientX, y: ev.clientY, touch: ev.pointerType === 'touch', canPick: true };
+  if (press.touch) {
+    for (const other of pointerPresses.values()) {
+      if (!other.touch) continue;
+      other.canPick = false;
+      press.canPick = false;
+    }
+  }
+  pointerPresses.set(ev.pointerId, press);
 });
 
 renderer.domElement.addEventListener('pointermove', (ev) => {
+  const press = pointerPresses.get(ev.pointerId);
+  if (press?.canPick && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > 5) press.canPick = false;
   if (evalMode || ev.pointerType === 'touch') return;
   pendingHover = ev;
   if (!hoverFrame) hoverFrame = requestAnimationFrame(updateHover);
@@ -911,10 +922,14 @@ function updateHover(timestamp: number) {
   }
 }
 
+renderer.domElement.addEventListener('pointercancel', (ev) => {
+  pointerPresses.delete(ev.pointerId);
+});
+
 renderer.domElement.addEventListener('pointerup', (ev) => {
-  if (evalMode) return;
-  const moveDist = Math.hypot(ev.clientX - pointerDownPos.x, ev.clientY - pointerDownPos.y);
-  if (moveDist > 5) return;
+  const press = pointerPresses.get(ev.pointerId);
+  pointerPresses.delete(ev.pointerId);
+  if (!press?.canPick || Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > 5) return;
 
   setPointer(ev);
   raycaster.setFromCamera(pointer, camera);
