@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import { createHardtopPose, HATCH_OPEN_ANGLE, rearHatchLift, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
+import {
+  createHardtopPose,
+  createRearHatchPose,
+  REAR_HATCH_CLOSE_SECONDS,
+  REAR_HATCH_OPEN_SECONDS,
+  ROOF_TRAVEL_SECONDS,
+  sampleHardtop,
+  sampleRearHatch,
+  type RearHatchPose,
+} from './hardtop.ts';
 import { frontWheelYaw } from './steering.ts';
 
 const doorL = 'corvette-door-l';
@@ -90,50 +99,63 @@ export function createCorvetteExport(
     return [new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, times, quaternions)];
   }
 
-  function rearHatchTracks(times: number[], samples: number[]): THREE.KeyframeTrack[] {
+  function rearHatchTracks(times: number[], samples: RearHatchPose[]): THREE.KeyframeTrack[] {
     const rest = restTransforms.get(hatch);
     if (!rest) return [];
     return [
-      ...rotationTrack(hatch, times, samples, 'x'),
-      new THREE.VectorKeyframeTrack(`${hatch}.position`, times, samples.flatMap((angle) => [
-        rest.position.x, rest.position.y + rearHatchLift(angle), rest.position.z,
+      ...rotationTrack(hatch, times, samples.map((sample) => sample.angle), 'x'),
+      new THREE.VectorKeyframeTrack(`${hatch}.position`, times, samples.flatMap((sample) => [
+        rest.position.x, rest.position.y + sample.lift, rest.position.z + sample.forward,
       ])),
     ];
   }
 
+  const panelTimes = Array.from({ length: 60 }, (_, frame) => frame / 30);
   function panelClip(label: string, name: string, degrees: number, axis: 'x' | 'y') {
     const open = THREE.MathUtils.degToRad(degrees);
-    const baseTimes = Array.from({ length: 60 }, (_, frame) => frame / 30);
-    const sampleAngle = (time: number) => open * THREE.MathUtils.smoothstep(time, 0, 0.62) *
-      (1 - THREE.MathUtils.smoothstep(time, 1.32, 1.96));
-    const times = name === hatch ? refineMotionTimes(baseTimes, (time) => {
-      const angle = sampleAngle(time);
-      return [angle, rearHatchLift(angle)];
-    }) : baseTimes;
-    const samples = times.map(sampleAngle);
-    const tracks = name === hatch ? rearHatchTracks(times, samples) : rotationTrack(name, times, samples, axis);
+    const samples = panelTimes.map((time) => open * THREE.MathUtils.smoothstep(time, 0, 0.62)
+      * (1 - THREE.MathUtils.smoothstep(time, 1.32, 1.96)));
+    const tracks = rotationTrack(name, panelTimes, samples, axis);
     if (tracks.length) clips.push(new THREE.AnimationClip(label, -1, tracks));
   }
 
   panelClip('Left Door', doorL, -58, 'y');
   panelClip('Right Door', doorR, 58, 'y');
   panelClip('Frunk', hood, -42, 'x');
-  panelClip('Rear Deck', hatch, THREE.MathUtils.radToDeg(HATCH_OPEN_ANGLE), 'x');
+
+  const hatchPose = createRearHatchPose();
+  const rearDeckCloseAt = 1.32;
+  function sampleRearDeckAtTime(time: number) {
+    const opening = time / REAR_HATCH_OPEN_SECONDS;
+    const closing = 1 - (time - rearDeckCloseAt) / REAR_HATCH_CLOSE_SECONDS;
+    sampleRearHatch(THREE.MathUtils.clamp(Math.min(opening, closing), 0, 1), hatchPose);
+    return hatchPose;
+  }
+  const rearDeckTimes = refineMotionTimes(panelTimes, (time) => {
+    const { angle, lift, forward } = sampleRearDeckAtTime(time);
+    return [angle, lift, forward];
+  });
+  const rearDeckTracks = rearHatchTracks(rearDeckTimes, rearDeckTimes.map((time) => ({ ...sampleRearDeckAtTime(time) })));
+  if (rearDeckTracks.length) clips.push(new THREE.AnimationClip('Rear Deck', -1, rearDeckTracks));
 
   const hardtopBaseTimes = Array.from({ length: 61 }, (_, frame) => frame / 30);
   const hardtopPose = createHardtopPose();
   function sampleHardtopAtTime(time: number) {
     const phase = THREE.MathUtils.clamp(time / ROOF_TRAVEL_SECONDS, 0, 1);
     sampleHardtop(phase, hardtopPose);
-    return hardtopPose;
+    sampleRearHatch(hardtopPose.hatchStroke, hatchPose);
   }
   const hardtopTimes = refineMotionTimes(hardtopBaseTimes, (time) => {
-    const { hatchAngle, lift, setback, tilt, windowExtension } = sampleHardtopAtTime(time);
+    sampleHardtopAtTime(time);
     // Compare angles in radians and window extension as a fraction of full travel.
-    return [hatchAngle, rearHatchLift(hatchAngle), lift, setback, tilt, windowExtension];
+    return [hatchPose.angle, hatchPose.lift, hatchPose.forward, hardtopPose.lift, hardtopPose.setback,
+      hardtopPose.tilt, hardtopPose.windowExtension];
   });
-  const hardtopSamples = hardtopTimes.map((time) => ({ ...sampleHardtopAtTime(time) }));
-  const hardtopTracks = rearHatchTracks(hardtopTimes, hardtopSamples.map((sample) => sample.hatchAngle));
+  const hardtopSamples = hardtopTimes.map((time) => {
+    sampleHardtopAtTime(time);
+    return { ...hardtopPose, hatch: { ...hatchPose } };
+  });
+  const hardtopTracks = rearHatchTracks(hardtopTimes, hardtopSamples.map((sample) => sample.hatch));
   const roofRest = restTransforms.get(roof);
   if (roofRest) {
     hardtopTracks.push(

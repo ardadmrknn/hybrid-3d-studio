@@ -3,7 +3,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadStudioGltf } from '../shared/loadStudioGltf.ts';
 import { loadOnDemand } from '../shared/loadOnDemand.ts';
 import { modelAssetPaths } from '../shared/modelAssetPaths.ts';
-import { createHardtopPose, HATCH_OPEN_ANGLE, rearHatchLift, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
+import {
+  createHardtopPose,
+  createRearHatchPose,
+  REAR_HATCH_CLOSE_SECONDS,
+  REAR_HATCH_OPEN_SECONDS,
+  ROOF_TRAVEL_SECONDS,
+  sampleHardtop,
+  sampleRearHatch,
+} from './hardtop.ts';
 import { corvetteExportNodes, createCorvetteExport, type CorvetteRestTransform } from './exportCorvette.ts';
 import { frontWheelYaw } from './steering.ts';
 import type {
@@ -148,8 +156,9 @@ export function createCorvetteERayModel(opts?: {
   const roofRest = new THREE.Vector3();
   const roofRestRotation = new THREE.Euler();
   const hardtopPose = createHardtopPose();
+  const rearHatchPose = createRearHatchPose();
   let roofTravel = 0;
-  let manualHatchAngle = 0;
+  let manualHatchStroke = 0;
   let steeringAngle = 0;
   let sideWindows: { node: THREE.Mesh; scaleY: number; sillY: number; restY: number; door: THREE.Object3D }[] = [];
   let explodeFactor = 0;
@@ -161,20 +170,21 @@ export function createCorvetteERayModel(opts?: {
     materialName: 'corvette-riptide-blue-metallic',
   };
 
-  const syncRearHatch = (angle: number) => {
+  const syncRearHatchPosition = () => {
     if (!rearHatchPivot) return;
-    rearHatchPivot.rotation.x = angle;
     rearHatchPivot.position.set(
       rearRest.x,
-      rearRest.y + explodeFactor * 0.34 + rearHatchLift(angle),
-      rearRest.z - explodeFactor * 0.24,
+      rearRest.y + rearHatchPose.lift + explodeFactor * 0.34,
+      rearRest.z + rearHatchPose.forward - explodeFactor * 0.24,
     );
   };
 
   const syncHardtop = () => {
     const phase = roofTravel;
     sampleHardtop(phase, hardtopPose);
-    syncRearHatch(Math.min(manualHatchAngle, hardtopPose.hatchAngle));
+    sampleRearHatch(Math.max(manualHatchStroke, hardtopPose.hatchStroke), rearHatchPose);
+    if (rearHatchPivot) rearHatchPivot.rotation.x = rearHatchPose.angle;
+    syncRearHatchPosition();
 
     if (roofPivot) {
       roofPivot.position.set(roofRest.x, roofRest.y + hardtopPose.lift, roofRest.z + hardtopPose.setback);
@@ -199,7 +209,7 @@ export function createCorvetteERayModel(opts?: {
     if (doorLPivot) doorLPivot.rotation.y = THREE.MathUtils.degToRad(state.doorL ? -58 : 0);
     if (doorRPivot) doorRPivot.rotation.y = THREE.MathUtils.degToRad(state.doorR ? 58 : 0);
     if (hoodPivot) hoodPivot.rotation.x = THREE.MathUtils.degToRad(state.hood ? -42 : 0);
-    manualHatchAngle = state.rearHatch ? HATCH_OPEN_ANGLE : 0;
+    manualHatchStroke = state.rearHatch ? 1 : 0;
     roofTravel = state.roofClosed ? 0 : 1;
     syncHardtop();
     steeringAngle = THREE.MathUtils.degToRad(state.steerDeg);
@@ -217,7 +227,7 @@ export function createCorvetteERayModel(opts?: {
     if (hoodPivot) {
       hoodPivot.position.set(hoodRest.x, hoodRest.y + explodeFactor * 0.30, hoodRest.z + explodeFactor * 0.24);
     }
-    if (rearHatchPivot) syncRearHatch(rearHatchPivot.rotation.x);
+    syncRearHatchPosition();
   };
 
   const applyPosePreset = (preset: PosePreset) => {
@@ -467,17 +477,20 @@ export function createCorvetteERayModel(opts?: {
       const tDoorL = THREE.MathUtils.degToRad(state.doorL ? -58 : 0);
       const tDoorR = THREE.MathUtils.degToRad(state.doorR ? 58 : 0);
       const tHood = THREE.MathUtils.degToRad(state.hood ? -42 : 0);
-      const tRear = state.rearHatch ? HATCH_OPEN_ANGLE : 0;
       const tSteer = THREE.MathUtils.degToRad(state.steerDeg);
 
       if (doorLPivot) doorLPivot.rotation.y = THREE.MathUtils.lerp(doorLPivot.rotation.y, tDoorL, alpha);
       if (doorRPivot) doorRPivot.rotation.y = THREE.MathUtils.lerp(doorRPivot.rotation.y, tDoorR, alpha);
       if (hoodPivot) hoodPivot.rotation.x = THREE.MathUtils.lerp(hoodPivot.rotation.x, tHood, alpha);
-      manualHatchAngle = THREE.MathUtils.lerp(manualHatchAngle, tRear, alpha);
+      const mechanicalStep = Math.max(0, mechanicalDeltaSec);
+      const hatchStep = state.rearHatch
+        ? mechanicalStep / REAR_HATCH_OPEN_SECONDS
+        : -mechanicalStep / REAR_HATCH_CLOSE_SECONDS;
+      manualHatchStroke = THREE.MathUtils.clamp(manualHatchStroke + hatchStep, 0, 1);
       steeringAngle = THREE.MathUtils.lerp(steeringAngle, tSteer, alpha);
       syncSteering();
 
-      const travelStep = Math.max(0, mechanicalDeltaSec) / ROOF_TRAVEL_SECONDS;
+      const travelStep = mechanicalStep / ROOF_TRAVEL_SECONDS;
       roofTravel = THREE.MathUtils.clamp(roofTravel + (state.roofClosed ? -travelStep : travelStep), 0, 1);
       syncHardtop();
 
