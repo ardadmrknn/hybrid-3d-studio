@@ -11,7 +11,7 @@ import math
 import os
 import bpy
 import bmesh
-from mathutils import Euler, Vector
+from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1245,11 +1245,12 @@ def extract_panel_liner_by_id(
     return obj
 
 
-def relieve_rear_deck_liner(liner):
-    def smoothstep(value, start, end):
-        factor = max(0.0, min(1.0, (value - start) / (end - start)))
-        return factor * factor * (3.0 - 2.0 * factor)
+def smoothstep(value, start, end):
+    factor = max(0.0, min(1.0, (value - start) / (end - start)))
+    return factor * factor * (3.0 - 2.0 * factor)
 
+
+def relieve_rear_deck_liner(liner):
     # Taper the thickened front corners inward so the liner clears the body shoulders.
     for vertex in liner.data.vertices:
         x, y, _ = vertex.co
@@ -1257,6 +1258,57 @@ def relieve_rear_deck_liner(liner):
         front = smoothstep(-y, 1.385, 1.490)
         vertex.co.x = x - math.copysign(0.012 * shoulder * front, x)
     liner.data.update()
+
+
+def rear_deck_seat_surface(x, y, z):
+    # Ease the forward seating lip upward and recess the center of the rear lip.
+    front = smoothstep(-y, 1.529, 1.603) * (1.0 - smoothstep(abs(x), 0.365, 0.424))
+    rear = (1.0 - smoothstep(-y, 0.052, 0.082)) * (1.0 - smoothstep(abs(x), 0.004, 0.036))
+    return x, y - 0.0008 * rear, z + 0.00095 * front
+
+
+def lower_spoiler_return_surface(x, y, z):
+    # Recess the lower forward return where the deck passes under the wing.
+    span = 1.0 - smoothstep(abs(x), 0.302, 0.365)
+    underside = 1.0 - smoothstep(z, 0.898, 0.913)
+    leading_edge = smoothstep(-y, -2.131, -2.032)
+    return x, y + 0.0053 * span * underside * leading_edge, z
+
+
+def reshape_finished_surface(obj, reshape):
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), depsgraph=depsgraph)
+    normals = [corner.vector.copy() for corner in mesh.corner_normals]
+    normal_transforms = {}
+    step = 0.00001
+    for vertex in mesh.vertices:
+        coords = tuple(vertex.co)
+        moved = reshape(*coords)
+        if moved == coords:
+            continue
+        # Carry the finished split normals through the relief's local Jacobian.
+        columns = []
+        for axis in range(3):
+            lower, upper = list(coords), list(coords)
+            lower[axis] -= step
+            upper[axis] += step
+            low, high = reshape(*lower), reshape(*upper)
+            columns.append(tuple((b - a) / (2.0 * step) for a, b in zip(low, high)))
+        normal_transforms[vertex.index] = Matrix(columns).inverted()
+        vertex.co = moved
+    for loop in mesh.loops:
+        transform = normal_transforms.get(loop.vertex_index)
+        if transform is not None:
+            normals[loop.index] = (transform @ normals[loop.index]).normalized()
+    mesh.update()
+    mesh.normals_split_custom_set(normals)
+    previous_mesh = obj.data
+    mesh_name = previous_mesh.name
+    obj.modifiers.clear()
+    obj.data = mesh
+    if previous_mesh.users == 0:
+        bpy.data.meshes.remove(previous_mesh)
+    mesh.name = mesh_name
 
 
 def build_corvette():
@@ -1862,6 +1914,9 @@ def build_corvette():
     build_wheel("corvette-steer-fr", -1, True, (-0.818, -1.29, 0.340))
     build_wheel("corvette-wheel-rl", 1, False, (0.850, 1.433, 0.362))
     build_wheel("corvette-wheel-rr", -1, False, (-0.850, 1.433, 0.362))
+
+    reshape_finished_surface(rear_skin, rear_deck_seat_surface)
+    reshape_finished_surface(bpy.data.objects["corvette-rear-spoiler-base"], lower_spoiler_return_surface)
 
     # Save visible state in GLB so export_apply=True bakes Mirror + Subsurf + Solidify on ALL meshes including HTC roof!
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_OUT)
