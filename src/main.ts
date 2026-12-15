@@ -69,51 +69,67 @@ function attachPivotMarkers(entry: CharacterEntry) {
 }
 
 // ==================== BUILD SCOUT ROBOT (SYNC) ====================
-const { root: robotRoot, runtime: robotNative } = createScoutExplorerRobotModel({
-  initialPose: 'a-pose',
-  showAsymmetricBackpackRail: true,
-});
-const createScoutExportRoot = createScoutExportSnapshot(robotRoot, robotNative.backpackRailGroup);
-const robotAnimator = createScoutRobotAnimator(robotRoot, robotNative);
+const footContactAnchors = new WeakMap<CharacterEntry, FootContactAnchor[]>();
+let scout: ReturnType<typeof createScoutEntry> | undefined;
 
-const robotRuntime: CharacterRuntime = {
-  nodes: robotNative.nodes,
-  meshes: robotNative.meshes,
-  sockets: robotNative.sockets,
-  colliders: robotNative.colliders,
-  destructionGroups: robotNative.destructionGroups,
-  joints: robotNative.joints,
-  materialsAll: robotNative.materials.all,
-  applyPosePreset: (p) => robotNative.applyPosePreset(p),
-  setExplodeFactor: (f) => robotNative.setExplodeFactor(f),
-  setSpecialOption: (k, v) => {
-    if (k === 'backpack-rail') robotNative.setBackpackRailVisible(v);
-  },
-  dispose: () => robotNative.dispose(),
-};
+function createScoutEntry() {
+  const { root: robotRoot, runtime: robotNative } = createScoutExplorerRobotModel({
+    initialPose: 'a-pose',
+    showAsymmetricBackpackRail: true,
+  });
+  const createScoutExportRoot = createScoutExportSnapshot(robotRoot, robotNative.backpackRailGroup);
+  const robotAnimator = createScoutRobotAnimator(robotRoot, robotNative);
 
-const robotEntry: CharacterEntry = {
-  id: 'robot',
-  label: 'Scout Explorer Robot 3B',
-  badge: 'Scout Explorer Robot 3B',
-  root: robotRoot,
-  runtime: robotRuntime,
-  animator: robotAnimator,
-  cameraFraming: { targetY: 0.5, dist: 2.04, heroPos: [1.27, 0.75, 1.63] },
-  contactShadowConfig: {
-    positions: [
-      [0.095, 0.001, 0.015],
-      [-0.095, 0.001, 0.015],
-    ],
-    size: [0.22, 0.28],
-  },
-  specialToggle: {
-    key: 'backpack-rail',
-    label: 'Asimetrik Sırt Rayı (-X)',
-    defaultChecked: true,
-  },
-};
-attachPivotMarkers(robotEntry);
+  const robotRuntime: CharacterRuntime = {
+    nodes: robotNative.nodes,
+    meshes: robotNative.meshes,
+    sockets: robotNative.sockets,
+    colliders: robotNative.colliders,
+    destructionGroups: robotNative.destructionGroups,
+    joints: robotNative.joints,
+    materialsAll: robotNative.materials.all,
+    applyPosePreset: (p) => robotNative.applyPosePreset(p),
+    setExplodeFactor: (f) => robotNative.setExplodeFactor(f),
+    setSpecialOption: (k, v) => {
+      if (k === 'backpack-rail') robotNative.setBackpackRailVisible(v);
+    },
+    dispose: () => robotNative.dispose(),
+  };
+
+  const robotEntry: CharacterEntry = {
+    id: 'robot',
+    label: 'Scout Explorer Robot 3B',
+    badge: 'Scout Explorer Robot 3B',
+    root: robotRoot,
+    runtime: robotRuntime,
+    animator: robotAnimator,
+    cameraFraming: { targetY: 0.5, dist: 2.04, heroPos: [1.27, 0.75, 1.63] },
+    contactShadowConfig: {
+      positions: [
+        [0.095, 0.001, 0.015],
+        [-0.095, 0.001, 0.015],
+      ],
+      size: [0.22, 0.28],
+    },
+    specialToggle: {
+      key: 'backpack-rail',
+      label: 'Asimetrik Sırt Rayı (-X)',
+      defaultChecked: true,
+    },
+  };
+  attachPivotMarkers(robotEntry);
+  prepareFootContactAnchors(robotEntry);
+  return {
+    entry: robotEntry,
+    animator: robotAnimator,
+    createExportRoot: createScoutExportRoot,
+    coreEmissive: robotNative.materials.coreEmissive,
+  };
+}
+
+function getScout() {
+  return scout ??= createScoutEntry();
+}
 
 const lunaBuilt = createLocalMeshLunaModel({
   initialPose: initialPoseParam,
@@ -262,7 +278,9 @@ const corvetteEntry: CharacterEntry = {
 attachPivotMarkers(corvetteEntry);
 
 const characters: Record<CharacterId, CharacterEntry> = {
-  robot: robotEntry,
+  get robot() {
+    return getScout().entry;
+  },
   luna: lunaEntry,
   kitsune: kitsuneEntry,
   quadrix: quadrixEntry,
@@ -1123,8 +1141,9 @@ exportGlbBtn.addEventListener('click', () => {
     selection.target = quadrixBoardBuilt.createExportRoot();
     selection.slug = 'quadrix-board';
   } else if (activeChar.id === 'robot') {
-    selection.target = createScoutExportRoot();
-    animations = Object.values(robotAnimator.clips);
+    const robot = getScout();
+    selection.target = robot.createExportRoot();
+    animations = Object.values(robot.animator.clips);
   }
   const exporter = new GLTFExporter();
   exporter.parse(
@@ -1273,8 +1292,6 @@ function selectQuadrixPiece(pieceId: QuadrixFilterId) {
   studio.applyCameraPreset(activeView, controls, quadrixEntry.cameraFraming, getCameraFramingOpts());
   updateStatsUI();
 }
-
-const footContactAnchors = new WeakMap<CharacterEntry, FootContactAnchor[]>();
 
 function prepareFootContactAnchors(entry: CharacterEntry) {
   const { id, runtime, root, contactShadowConfig } = entry;
@@ -1543,7 +1560,6 @@ lunaBuilt.setOnModelLoaded(() => refreshOnGlbReady(lunaEntry));
 kitsuneBuilt.setOnModelLoaded(() => refreshOnGlbReady(kitsuneEntry));
 
 // Initialize the interface before fetching the selected model.
-prepareFootContactAnchors(robotEntry);
 syncCharacterUI({ pose: initialPoseParam });
 void loadSelectedModel(initialCharParam);
 
@@ -1682,7 +1698,7 @@ function animate() {
     else activeChar.animator.update(motionDelta, elapsed);
   }
   if (activeChar.id === 'robot') {
-    robotNative.materials.coreEmissive.emissiveIntensity = 0.45 + Math.sin(elapsed * 2.8) * 0.12;
+    getScout().coreEmissive.emissiveIntensity = 0.45 + Math.sin(elapsed * 2.8) * 0.12;
   }
 
   controls.update(delta);
