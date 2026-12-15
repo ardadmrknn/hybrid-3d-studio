@@ -95,12 +95,12 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
   scene.environmentIntensity = 0.72;
 
   // The GPU-generated environment has no source pixels to reupload after a loss.
+  const releaseEnvironment = () => environment.dispose();
   const restoreEnvironment = () => {
-    const previous = environment;
     environment = createEnvironment();
     scene.environment = environment.texture;
-    previous.dispose();
   };
+  canvas.addEventListener('webglcontextlost', releaseEnvironment);
   canvas.addEventListener('webglcontextrestored', restoreEnvironment);
 
   const aspect = (canvas.clientWidth || window.innerWidth) / Math.max(1, canvas.clientHeight || window.innerHeight);
@@ -355,8 +355,9 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
     setShadowCacheEnabled: shadowCache.setEnabled,
     dispose: () => {
       shadowCache.dispose();
+      canvas.removeEventListener('webglcontextlost', releaseEnvironment);
       canvas.removeEventListener('webglcontextrestored', restoreEnvironment);
-      environment.dispose();
+      releaseEnvironment();
       contactTex.dispose();
       shadowPlane.geometry.dispose();
       (shadowPlane.material as THREE.Material).dispose();
