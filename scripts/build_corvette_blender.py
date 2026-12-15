@@ -1245,6 +1245,20 @@ def extract_panel_liner_by_id(
     return obj
 
 
+def relieve_rear_deck_liner(liner):
+    def smoothstep(value, start, end):
+        factor = max(0.0, min(1.0, (value - start) / (end - start)))
+        return factor * factor * (3.0 - 2.0 * factor)
+
+    # Taper the thickened front corners inward so the liner clears the body shoulders.
+    for vertex in liner.data.vertices:
+        x, y, _ = vertex.co
+        shoulder = smoothstep(abs(x), 0.277, 0.341)
+        front = smoothstep(-y, 1.385, 1.490)
+        vertex.co.x = x - math.copysign(0.012 * shoulder * front, x)
+    liner.data.update()
+
+
 def build_corvette():
     clear_scene()
     mats = create_materials()
@@ -1277,7 +1291,12 @@ def build_corvette():
     rear_location = Vector((0.0, 2.08, 0.798))
     rear_pivot = new_empty("corvette-rear-hatch", chassis, rear_location)
     rear_skin = extract_panel_by_id(master_obj, master_bvh, "corvette-rear-deck-skin", PANEL_REAR_HATCH, None, [mats["paint"]], rear_pivot, pivot_loc=rear_location, solidify=0.002)
-    extract_panel_liner_by_id(master_obj, "corvette-rear-deck-liner", PANEL_REAR_HATCH, None, mats["interior"], rear_pivot, pivot_loc=rear_location, normal_offset=-0.018, offset=(0.0, 0.0, -0.004), shrink=0.070, solidify=0.005, flip_normals=True)
+    rear_liner = extract_panel_liner_by_id(
+        master_obj, "corvette-rear-deck-liner", PANEL_REAR_HATCH, None, mats["interior"], rear_pivot,
+        pivot_loc=rear_location, normal_offset=-0.018, offset=(0.0, 0.0, -0.004),
+        shrink=0.070, solidify=0.005, flip_normals=True,
+    )
+    relieve_rear_deck_liner(rear_liner)
     for rs_s in (1, -1):
         make_box(f"corvette-hatch-strut-{rs_s}", (0.015, 0.36, 0.015), mats["carbon"], rear_pivot, (rs_s * 0.31, -0.22, -0.03), rot=(-0.22, 0, 0), bevel=0.003)
 
