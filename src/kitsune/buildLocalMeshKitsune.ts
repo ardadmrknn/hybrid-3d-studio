@@ -4,7 +4,7 @@ import {
   type LocalMeshCharacterOptions,
 } from '../shared/buildLocalMeshCharacter.ts';
 
-export const kitsuneModelPath = 'models/kitsune-localmesh.glb?v=animated';
+export const kitsuneModelPath = 'models/kitsune-localmesh.glb?v=pbr-2k';
 
 export type LocalMeshKitsuneOptions = LocalMeshCharacterOptions;
 export type LocalMeshKitsuneBuiltModel = LocalMeshCharacterBuiltModel;

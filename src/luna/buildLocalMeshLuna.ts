@@ -6,7 +6,7 @@ import {
 
 export type LocalMeshLunaOptions = LocalMeshCharacterOptions;
 export type LocalMeshLunaBuiltModel = LocalMeshCharacterBuiltModel;
-export const lunaModelPath = 'models/luna-localmesh.glb?v=rig';
+export const lunaModelPath = 'models/luna-localmesh.glb?v=pbr-2k';
 
 /**
  * Loads Luna's authored skeleton and the four glTF motion clips.
