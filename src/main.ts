@@ -14,6 +14,7 @@ import {
   type CorvetteInteractiveState,
   type CorvettePartToggle,
 } from './corvette/buildCorvetteERay.ts';
+import { ROOF_TRAVEL_SECONDS } from './corvette/hardtop.ts';
 import type { QuadrixFilterId } from './quadrix/materials.ts';
 import type { TetrisSnapshot } from './quadrix/tetrisEngine.ts';
 import { createStudioScene, type CameraPreset, type FootContactAnchor, type LightingPreset } from './robot/sceneSetup.ts';
@@ -42,7 +43,11 @@ const initialQuadrixPiece: QuadrixFilterId = validQuadrixFilters.includes(rawPie
   ? (rawPieceParam as QuadrixFilterId)
   : 'all';
 const initialPoseParam: PosePreset = params.get('pose') === 'side-neutral' ? 'side-neutral' : 'a-pose';
-const initialViewParam = (params.get('view') as CameraPreset | null) ?? 'hero';
+const rawViewParam = params.get('view');
+const validCameraPresets: readonly CameraPreset[] = ['hero', 'front', 'back', 'left', 'right'];
+const initialViewParam = validCameraPresets.includes(rawViewParam as CameraPreset)
+  ? (rawViewParam as CameraPreset)
+  : 'hero';
 
 const canvas = document.getElementById('viewport') as HTMLCanvasElement;
 const studio = createStudioScene(canvas);
@@ -315,7 +320,8 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.minDistance = 0.55;
-controls.maxDistance = 12.0;
+const defaultCameraMaxDistance = 12;
+controls.maxDistance = defaultCameraMaxDistance;
 
 const shortTouchViewport = window.matchMedia('(max-height: 500px) and (pointer: coarse)');
 const isMobileViewport = () => window.innerWidth <= 768 || shortTouchViewport.matches;
@@ -361,81 +367,164 @@ const corvetteActionBtns = Array.from(document.querySelectorAll<HTMLButtonElemen
 let activeQuadrixPiece: QuadrixFilterId = initialQuadrixPiece;
 const panel = document.getElementById('control-panel')!;
 const topbarEl = document.getElementById('topbar')!;
-const boardBounds = new THREE.Box3().setFromObject(quadrixBoardBuilt.root);
-const boardCenter = boardBounds.getCenter(new THREE.Vector3());
-const boardSize = boardBounds.getSize(new THREE.Vector3());
+const mobileDock = document.getElementById('mobile-dock')!;
+const cameraBounds = new Map<string, THREE.Box3>();
+const cameraDragOffset = new THREE.Vector3();
+const fittedCameraPosition = new THREE.Vector3();
+const fittedCameraTarget = new THREE.Vector3();
+let corvettePanelsExtended = false;
+let corvetteClosingTime = 0;
+let appliedCameraFit = { targetOffsetY: 0, distanceScale: 1 };
 if (!evalMode && isMobileViewport()) {
   panel.classList.add('collapsed');
 }
 
-function getMobileBoardViewport() {
-  const top = topbarEl.getBoundingClientRect().bottom + 8;
-  const obstacle = panel.classList.contains('collapsed') ? tetrisTouchPad : panel;
-  const rect = obstacle.getBoundingClientRect();
-  const sidePanel = obstacle === panel && rect.left > window.innerWidth / 2;
-  const bottom = (sidePanel ? window.innerHeight : rect.top) - 8;
-  const width = sidePanel ? rect.left : window.innerWidth;
-  return { width, centerY: (top + bottom) / 2, height: Math.max(64, bottom - top) };
+function getCameraViewport() {
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  const top = topbarEl.getBoundingClientRect().bottom;
+  const drawer = panel.getBoundingClientRect();
+  const open = !panel.classList.contains('collapsed');
+  const side = open && drawer.left > width / 2;
+  const dock = activeChar.id === 'quadrix-board' ? tetrisTouchPad : mobileDock;
+  const dockBounds = dock.getBoundingClientRect();
+  const corvette = corvetteHud.getBoundingClientRect();
+  const lowerHud = corvette.top > height / 2 && corvette.height > 0 ? corvette.top : height;
+  const bottom = open && !side ? drawer.top : Math.min(height, dockBounds.height ? dockBounds.top : height, lowerHud);
+  return { width, height, left: 0, top, right: side ? drawer.left : width, bottom };
 }
 
-function getCameraFramingOpts(): { targetOffsetY: number; distScale: number } {
-  const isOpen = !panel.classList.contains('collapsed');
-  if (activeChar.id === 'corvette' && (evalMode || !isMobileViewport())) {
-    const availableWidth = evalMode || !isOpen ? window.innerWidth : panel.getBoundingClientRect().left;
-    return { targetOffsetY: 0, distScale: Math.max(1.23, window.innerHeight * 1.38 / Math.max(1, availableWidth)) };
+function getCameraFrameLimits({ height, left, right, top, bottom } = getCameraViewport()) {
+  const tangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  return {
+    horizontal: tangent * Math.max(32, right - left - 20) / height,
+    vertical: tangent * Math.max(32, bottom - top - 20) / height,
+  };
+}
+
+function getCameraBounds() {
+  const key = activeChar.id === 'quadrix' ? `quadrix-${activeQuadrixPiece}` : activeChar.id;
+  let bounds = cameraBounds.get(key);
+  if (!bounds) {
+    bounds = new THREE.Box3();
+    activeChar.root.updateWorldMatrix(true, true);
+    for (const mesh of Object.values(activeChar.runtime.meshes)) {
+      if (mesh.geometry !== pivotGeo && isObjectChainVisible(mesh)) bounds.expandByObject(mesh);
+    }
+    if (bounds.isEmpty()) return undefined;
+    // Reserve room for the gait around the neutral pose without inspecting animated meshes each frame.
+    if (activeChar.id === 'robot') bounds.expandByVector(new THREE.Vector3(0.05, 0.045, 0.21));
+    // Hover lifts Kitsune's body by up to 0.099 before the head and spine tilt.
+    if (activeChar.id === 'kitsune') bounds.max.y += 0.13;
+    cameraBounds.set(key, bounds);
   }
-  if (evalMode || !isMobileViewport()) return { targetOffsetY: 0, distScale: 1 };
-  if (activeChar.id === 'quadrix-board') {
-    const viewport = getMobileBoardViewport();
-    const height = viewport.height / window.innerHeight;
-    const width = Math.max(0.1, (viewport.width - 24) / window.innerHeight);
-    const span = Math.max(boardSize.y / height, boardSize.x / width);
-    const fitDistance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) + boardSize.z;
-    const portraitScale = camera.aspect < 0.92
-      ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1, 1.85)
-      : 1;
-    return {
-      targetOffsetY: boardCenter.y - activeChar.cameraFraming.targetY,
-      distScale: fitDistance / (activeChar.cameraFraming.dist * portraitScale),
-    };
+  if (key === 'corvette' && corvettePanelsExtended) {
+    let extended = cameraBounds.get('corvette-extended');
+    if (!extended) {
+      // The doors reach ±0.86 and the hardtop reaches 1.02 during a full motion cycle.
+      extended = bounds.clone();
+      extended.min.x = Math.min(extended.min.x, -0.88);
+      extended.max.x = Math.max(extended.max.x, 0.88);
+      extended.max.y = Math.max(extended.max.y, 1.04);
+      cameraBounds.set('corvette-extended', extended);
+    }
+    return extended;
   }
-  if (activeChar.id === 'corvette') {
-    return isOpen ? { targetOffsetY: -0.26, distScale: 1.75 } : { targetOffsetY: 0.05, distScale: 1.62 };
+  return bounds;
+}
+
+function getCameraFramingOpts(view = activeView) {
+  const { targetY, dist, heroPos } = activeChar.cameraFraming;
+  const viewport = getCameraViewport();
+  const { width, height } = viewport;
+  const portraitScale = camera.aspect < 0.92
+    ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1, 1.85)
+    : 1;
+  const baseline = activeChar.id === 'corvette' ? Math.max(1.23, height * 1.38 / width) : 1;
+  const direction = new THREE.Vector3();
+  switch (view) {
+    case 'front': direction.z = 1; break;
+    case 'back': direction.z = -1; break;
+    case 'left': direction.x = 1; break;
+    case 'right': direction.x = -1; break;
+    case 'hero': direction.set(heroPos[0], heroPos[1] - targetY, heroPos[2]); break;
   }
-  if (activeChar.id === 'luna' && !isOpen) {
-    const heightProgress = THREE.MathUtils.smoothstep(window.innerHeight, 640, 844);
-    return { targetOffsetY: 0.04, distScale: THREE.MathUtils.lerp(1.02, 0.86, heightProgress) };
+  const baseDistance = view === 'hero' ? direction.length() : dist;
+  const bounds = evalMode ? undefined : getCameraBounds();
+  if (!bounds) {
+    const distanceScale = baseline * portraitScale;
+    return { targetOffsetY: 0, distScale: baseline, distanceScale, distance: baseDistance * distanceScale };
   }
-  return isOpen ? { targetOffsetY: -0.32, distScale: 1.38 } : { targetOffsetY: 0.04, distScale: 1 };
+
+  const centerY = (bounds.min.y + bounds.max.y) / 2;
+  direction.normalize();
+  const horizontal = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
+  const vertical = new THREE.Vector3().crossVectors(direction, horizontal);
+  const limits = getCameraFrameLimits(viewport);
+  const relative = new THREE.Vector3();
+  let fitDistance = 0;
+  for (const x of [bounds.min.x, bounds.max.x]) {
+    for (const y of [bounds.min.y, bounds.max.y]) {
+      for (const z of [bounds.min.z, bounds.max.z]) {
+        relative.set(x, y - centerY, z);
+        fitDistance = Math.max(fitDistance, relative.dot(direction) + Math.max(
+          Math.abs(relative.dot(horizontal)) / limits.horizontal,
+          Math.abs(relative.dot(vertical)) / limits.vertical,
+        ));
+      }
+    }
+  }
+  const authoredScale = activeChar.id === 'luna' && isMobileViewport() && panel.classList.contains('collapsed') ? 0.92 : baseline;
+  const distanceScale = Math.max(authoredScale * portraitScale, fitDistance / baseDistance);
+  return { targetOffsetY: centerY - targetY, distScale: distanceScale / portraitScale, distanceScale, distance: baseDistance * distanceScale };
 }
 
 function updateCameraProjection() {
-  const width = Math.max(1, window.innerWidth);
-  const height = Math.max(1, window.innerHeight);
-  if (activeChar.id === 'corvette' && !evalMode && !isMobileViewport() && !panel.classList.contains('collapsed')) {
-    const sidePanelWidth = width - panel.getBoundingClientRect().left;
-    camera.setViewOffset(width, height, sidePanelWidth / 2, 0, width, height);
-  } else if (activeChar.id === 'quadrix-board' && !evalMode && isMobileViewport()) {
-    const viewport = getMobileBoardViewport();
-    camera.setViewOffset(width, height, (width - viewport.width) / 2, height / 2 - viewport.centerY, width, height);
-  } else {
+  if (evalMode) {
     camera.clearViewOffset();
+    return;
+  }
+  const { width, height, left, right, top, bottom } = getCameraViewport();
+  camera.setViewOffset(width, height, (width - left - right) / 2, (height - top - bottom) / 2, width, height);
+}
+
+function applyStudioCameraPreset(view = activeView) {
+  updateCameraProjection();
+  const framing = getCameraFramingOpts(view);
+  controls.maxDistance = Math.max(defaultCameraMaxDistance, Math.min(camera.far - 5, framing.distance * 1.2));
+  studio.applyCameraPreset(view, controls, activeChar.cameraFraming, framing);
+  appliedCameraFit = framing;
+  fittedCameraPosition.copy(camera.position);
+  fittedCameraTarget.copy(controls.target);
+}
+
+function refreshCameraLayout(keepUserCamera = false) {
+  if (evalMode) return;
+  const prev = appliedCameraFit;
+  updateCameraProjection();
+  const next = getCameraFramingOpts();
+  const deltaY = next.targetOffsetY - prev.targetOffsetY;
+  const ratio = next.distanceScale / prev.distanceScale;
+  const atFit = camera.position.distanceToSquared(fittedCameraPosition) < 1e-8
+    && controls.target.distanceToSquared(fittedCameraTarget) < 1e-8;
+  appliedCameraFit = next;
+  if (keepUserCamera && !atFit) return;
+  controls.maxDistance = Math.max(defaultCameraMaxDistance, Math.min(camera.far - 5, next.distance * 1.2));
+  if (!cinematicActive && (Math.abs(deltaY) > 1e-4 || Math.abs(ratio - 1) > 1e-4)) {
+    cameraDragOffset.copy(camera.position).sub(controls.target).multiplyScalar(ratio);
+    controls.target.y += deltaY;
+    camera.position.copy(controls.target).add(cameraDragOffset);
+    controls.update();
+    if (atFit) {
+      fittedCameraPosition.copy(camera.position);
+      fittedCameraTarget.copy(controls.target);
+    }
   }
 }
 
 function setMobilePanelOpen(open: boolean) {
-  const prev = getCameraFramingOpts();
   panel.classList.toggle('collapsed', !open);
-  updateCameraProjection();
-  const next = getCameraFramingOpts();
-  const deltaY = next.targetOffsetY - prev.targetOffsetY;
-  const ratio = next.distScale / prev.distScale;
-  if (Math.abs(deltaY) > 1e-4 || Math.abs(ratio - 1) > 1e-4) {
-    const camOffset = camera.position.clone().sub(controls.target).multiplyScalar(ratio);
-    controls.target.y += deltaY;
-    camera.position.copy(controls.target).add(camOffset);
-    controls.update();
-  }
+  refreshCameraLayout();
 }
 
 document.getElementById('toggle-panel')!.addEventListener('click', () => {
@@ -503,6 +592,7 @@ const setActiveCamButton = (cam: string) => {
 let cinematicActive = false;
 let cinematicElapsed = 0;
 const cinematicDuration = 8;
+const cinematicLift = 0.08;
 let cinematicStartAngle = 0;
 let cinematicRadius = 1;
 let cinematicHeight = 0;
@@ -529,7 +619,7 @@ function stopCinematic(resetCamera = true) {
   controls.enabled = cinematicControlsWereEnabled;
   setCinematicButtonState(false);
   if (resetCamera) {
-    studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
+    applyStudioCameraPreset();
   }
   const joint = activeChar.runtime.joints[selectedJointId];
   if (gizmoEnabled && joint && isObjectChainVisible(joint.node)) {
@@ -544,16 +634,31 @@ function startCinematic() {
     return;
   }
   const { heroPos, targetY, dist } = activeChar.cameraFraming;
-  const framing = getCameraFramingOpts();
-  const basePortraitScale =
-    camera.aspect < 0.92 ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1.0, 1.85) : 1.0;
-  const framingScale = basePortraitScale * framing.distScale;
+  const framing = getCameraFramingOpts('hero');
+  const initialRadius = Math.max(0.55, dist * framing.distanceScale);
+  const initialHeight = (heroPos[1] - targetY) * framing.distanceScale;
+  cinematicTargetY = targetY + framing.targetOffsetY;
+  cinematicRadius = initialRadius;
+  const bounds = evalMode ? undefined : getCameraBounds();
+  if (bounds) {
+    // Enclose the model in a vertical cylinder so every orbit heading has the same clearance.
+    const modelRadius = Math.hypot(
+      Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x)),
+      Math.max(Math.abs(bounds.min.z), Math.abs(bounds.max.z)),
+    );
+    const halfHeight = Math.max(cinematicTargetY - bounds.min.y, bounds.max.y - cinematicTargetY);
+    const maxTiltSine = Math.sin(Math.atan((Math.abs(initialHeight) + cinematicLift) / initialRadius));
+    const nearDepth = modelRadius + halfHeight * maxTiltSine;
+    const limits = getCameraFrameLimits();
+    cinematicRadius = Math.max(cinematicRadius, nearDepth + Math.max(
+      modelRadius / limits.horizontal,
+      (halfHeight + modelRadius * maxTiltSine) / limits.vertical,
+    ));
+  }
+  cinematicHeight = cinematicTargetY + initialHeight * (cinematicRadius / initialRadius);
   cinematicActive = true;
   cinematicElapsed = 0;
   cinematicStartAngle = Math.atan2(heroPos[0], heroPos[2]);
-  cinematicRadius = Math.max(0.55, dist * framingScale);
-  cinematicHeight = targetY + (heroPos[1] - targetY) * framingScale + framing.targetOffsetY;
-  cinematicTargetY = targetY + framing.targetOffsetY;
   cinematicTarget.set(0, cinematicTargetY, 0);
   cinematicControlsWereEnabled = controls.enabled;
   controls.enabled = false;
@@ -568,7 +673,7 @@ function updateCinematic(deltaSec: number) {
   const linearProgress = cinematicElapsed / cinematicDuration;
   const progress = linearProgress * linearProgress * (3 - 2 * linearProgress);
   const angle = cinematicStartAngle + progress * Math.PI * 2;
-  const height = cinematicHeight + Math.sin(progress * Math.PI) * 0.08;
+  const height = cinematicHeight + Math.sin(progress * Math.PI) * cinematicLift;
   camera.position.set(Math.sin(angle) * cinematicRadius, height, Math.cos(angle) * cinematicRadius);
   cinematicTarget.y = cinematicTargetY;
   camera.lookAt(cinematicTarget);
@@ -582,7 +687,7 @@ camButtons.forEach((btn) => {
     stopCinematic();
     const cam = btn.dataset.cam as CameraPreset;
     activeView = cam;
-    studio.applyCameraPreset(cam, controls, activeChar.cameraFraming, getCameraFramingOpts());
+    applyStudioCameraPreset(cam);
     setActiveCamButton(cam);
   });
 });
@@ -1225,6 +1330,15 @@ function syncCorvetteHudFromState(st: CorvetteInteractiveState) {
     optSpecial.checked = st.lightsOn;
     specialOptionState.corvette = st.lightsOn;
   }
+  if (evalMode) return;
+  if (st.doorL || st.doorR || st.hood || st.rearHatch || !st.roofClosed) {
+    corvetteClosingTime = 0;
+    if (corvettePanelsExtended) return;
+    corvettePanelsExtended = true;
+    if (activeChar.id === 'corvette') refreshCameraLayout(true);
+  } else if (corvettePanelsExtended && corvetteClosingTime === 0) {
+    corvetteClosingTime = ROOF_TRAVEL_SECONDS;
+  }
 }
 
 corvetteBuilt.setOnStateChange(syncCorvetteHudFromState);
@@ -1294,7 +1408,7 @@ function selectQuadrixPiece(pieceId: QuadrixFilterId) {
     quadrixEntry.contactShadowConfig.positions,
     quadrixEntry.contactShadowConfig.size,
   );
-  studio.applyCameraPreset(activeView, controls, quadrixEntry.cameraFraming, getCameraFramingOpts());
+  applyStudioCameraPreset();
   updateStatsUI();
 }
 
@@ -1332,7 +1446,6 @@ function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
   charButtons.forEach((b) => b.classList.toggle('active', b.dataset.char === activeChar.id));
   syncQuadrixSubbarUI();
   syncMobileQuickAnim();
-  updateCameraProjection();
 
   // Special toggle
   optSpecialLabel.textContent = activeChar.specialToggle.label;
@@ -1372,7 +1485,7 @@ function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
     activeChar.contactShadowConfig.size,
     footContactAnchors.get(activeChar),
   );
-  studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
+  applyStudioCameraPreset();
 
   if (opts?.pose) {
     manualMode = false;
@@ -1540,6 +1653,7 @@ corvetteBuilt.setOnModelLoaded(() => {
     applyWireframeState(optWire.checked);
     populateJointSelect();
     selectJoint(selectedJointId);
+    refreshCameraLayout();
     updateStatsUI();
     renderer.render(scene, camera);
   }
@@ -1556,6 +1670,7 @@ const refreshOnGlbReady = (entry: CharacterEntry) => {
     applyWireframeState(optWire.checked);
     populateJointSelect();
     selectJoint(selectedJointId);
+    refreshCameraLayout();
     updateStatsUI();
     renderer.render(scene, camera);
   }
@@ -1596,7 +1711,7 @@ void loadSelectedModel(initialCharParam);
     }
     activeView = view;
     setActiveCamButton(view);
-    studio.applyCameraPreset(view, controls, activeChar.cameraFraming, getCameraFramingOpts());
+    applyStudioCameraPreset(view);
     renderer.render(scene, camera);
   },
   playCinematic: () => {
@@ -1699,8 +1814,17 @@ function animate() {
   if (activeChar.id === 'quadrix-board') quadrixBoardBuilt.updateGame(delta);
   if (!manualMode) {
     const motionDelta = delta * animSpeed;
-    if (activeChar.id === 'corvette') corvetteBuilt.animator.update(motionDelta, elapsed, delta);
-    else activeChar.animator.update(motionDelta, elapsed);
+    if (activeChar.id === 'corvette') {
+      corvetteBuilt.animator.update(motionDelta, elapsed, delta);
+      if (corvetteClosingTime > 0) {
+        corvetteClosingTime = Math.max(0, corvetteClosingTime - delta);
+        if (corvetteClosingTime === 0) {
+          corvettePanelsExtended = false;
+          cameraBounds.delete('corvette');
+          refreshCameraLayout(true);
+        }
+      }
+    } else activeChar.animator.update(motionDelta, elapsed);
   }
   if (activeChar.id === 'robot') {
     getScout().coreEmissive.emissiveIntensity = 0.45 + Math.sin(elapsed * 2.8) * 0.12;
@@ -1713,44 +1837,26 @@ function animate() {
 
 renderer.setAnimationLoop(animate);
 
-const syncDesktopPanelTop = () => {
-  if (isMobileViewport()) {
-    document.documentElement.style.removeProperty('--panel-top');
-    if (!evalMode && activeChar.id === 'quadrix-board' && !cinematicActive) {
-      updateCameraProjection();
-      studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
-    }
-    return;
-  }
+const syncPanelTop = () => {
   const bottom = Math.ceil(topbarEl.getBoundingClientRect().bottom + 10);
   document.documentElement.style.setProperty('--panel-top', `${Math.max(68, bottom)}px`);
+  refreshCameraLayout();
 };
-syncDesktopPanelTop();
+syncPanelTop();
 if (topbarEl && typeof ResizeObserver !== 'undefined') {
-  new ResizeObserver(syncDesktopPanelTop).observe(topbarEl);
+  new ResizeObserver(syncPanelTop).observe(topbarEl);
 }
 
-let lastPortraitMode = camera.aspect < 0.92;
 let lastMobileMode = isMobileViewport();
 
 window.addEventListener('resize', () => {
-  syncDesktopPanelTop();
   const mobileNow = isMobileViewport();
+  if (!evalMode && mobileNow !== lastMobileMode) panel.classList.toggle('collapsed', mobileNow);
+  lastMobileMode = mobileNow;
   camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  updateCameraProjection();
+  camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   transformControls.setSize(mobileNow ? 0.78 : 0.52);
-
-  const portraitNow = camera.aspect < 0.92;
-  const layoutChanged = mobileNow !== lastMobileMode || portraitNow !== lastPortraitMode;
-  if (layoutChanged || activeChar.id === 'corvette' || (mobileNow && (activeChar.id === 'luna' || activeChar.id === 'quadrix-board'))) {
-    if (!evalMode && mobileNow !== lastMobileMode) {
-      panel.classList.toggle('collapsed', mobileNow);
-    }
-    lastMobileMode = mobileNow;
-    lastPortraitMode = portraitNow;
-    updateCameraProjection();
-    studio.applyCameraPreset(activeView, controls, activeChar.cameraFraming, getCameraFramingOpts());
-  }
+  syncPanelTop();
 });
