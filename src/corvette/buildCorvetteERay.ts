@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadStudioGltf } from '../shared/loadStudioGltf.ts';
 import { loadOnDemand } from '../shared/loadOnDemand.ts';
 import { modelAssetPaths } from '../shared/modelAssetPaths.ts';
 import { createHardtopPose, HATCH_OPEN_ANGLE, rearHatchLift, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
@@ -244,7 +245,7 @@ export function createCorvetteERayModel(opts?: {
   const glbUrl = new URL(`${import.meta.env.BASE_URL}${modelAssetPaths.corvette}`, window.location.href).href;
 
   const load = loadOnDemand(async () => {
-    const gltf = await loader.loadAsync(glbUrl);
+    const gltf = await loadStudioGltf(loader, glbUrl);
     const loadedChassis = gltf.scene.getObjectByName('corvette-chassis') ?? gltf.scene;
     root.remove(chassis);
     chassis = loadedChassis;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadStudioGltf } from './loadStudioGltf.ts';
 import { applyKitsuneMotion } from '../kitsune/kitsuneMotion.ts';
 import { prepareSkinnedMeshPicking } from './skinnedMeshPicking.ts';
 import { loadOnDemand } from './loadOnDemand.ts';
@@ -406,7 +407,7 @@ export function createLocalMeshCharacterModel(
   const glbUrl = new URL(`${baseUrl}${modelRelPath}`, window.location.href).href;
 
   const load = loadOnDemand(async () => {
-    const gltf = await loader.loadAsync(glbUrl);
+    const gltf = await loadStudioGltf(loader, glbUrl);
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model);

@@ -30,12 +30,14 @@ function preloadSelectedModel(): Plugin {
   const models = ${JSON.stringify(modelUrls).replaceAll('<', '\\u003c')};
   const selected = new URLSearchParams(location.search).get('char');
   if (!Object.hasOwn(models, selected)) return;
-  const link = document.createElement('link');
-  link.rel = 'preload';
-  link.as = 'fetch';
-  link.crossOrigin = 'anonymous';
-  link.href = models[selected];
-  document.head.append(link);
+  const url = new URL(models[selected], document.baseURI).href;
+  const request = fetch(url).then(response => {
+    if (!response.ok) throw new Error('Model fetch failed with HTTP ' + response.status);
+    return response.arrayBuffer();
+  });
+  window.__STUDIO_MODEL_PRELOAD__ = new Map([[url, request]]);
+  // The model loader may attach its handler after the request has failed.
+  void request.catch(() => {});
 })();`,
         }];
       },
