@@ -463,39 +463,40 @@ export class QuadrixTetrisEngine {
   }
 
   public tick(deltaMs: number): void {
-    if (this.status !== 'playing') return;
-    const clampedMs = Math.min(120, Math.max(0, deltaMs));
+    let remaining = Math.min(120, Math.max(0, deltaMs));
 
-    if (this.clearingRows.length > 0) {
-      this.clearTimerMs -= clampedMs;
-      this.dirty = true;
-      if (this.clearTimerMs <= 0) {
-        this.finishLineClear();
-      }
-      return;
-    }
-
-    if (!this.active) return;
-
-    const fallInterval = getLevelFallIntervalMs(this.level);
-    this.fallAccumMs += clampedMs;
-    while (this.fallAccumMs >= fallInterval) {
-      this.fallAccumMs -= fallInterval;
-      if (this.canPlace(this.active.matrix, this.active.x, this.active.y + 1)) {
-        this.active.y += 1;
+    while (remaining > 0 && this.status === 'playing') {
+      if (this.clearingRows.length > 0) {
+        const step = Math.min(remaining, this.clearTimerMs);
+        this.clearTimerMs -= step;
+        remaining -= step;
         this.dirty = true;
-      } else {
-        break;
+        if (this.clearTimerMs <= 0) this.finishLineClear();
+        continue;
       }
-    }
+      if (!this.active) return;
 
-    if (this.isOnGround()) {
-      this.lockAccumMs += clampedMs;
-      if (this.lockAccumMs >= LOCK_DELAY_MS) {
-        this.lockActivePiece();
+      const fallInterval = getLevelFallIntervalMs(this.level);
+      if (this.isOnGround()) {
+        const step = Math.min(remaining, LOCK_DELAY_MS - this.lockAccumMs);
+        this.lockAccumMs += step;
+        this.fallAccumMs = (this.fallAccumMs + step) % fallInterval;
+        remaining -= step;
+        if (this.lockAccumMs >= LOCK_DELAY_MS) this.lockActivePiece();
+        continue;
       }
-    } else {
+
       this.lockAccumMs = 0;
+      // Only time elapsed after the gravity step can count toward locking.
+      const untilFall = fallInterval - this.fallAccumMs;
+      if (remaining < untilFall) {
+        this.fallAccumMs += remaining;
+        return;
+      }
+      remaining -= untilFall;
+      this.fallAccumMs = 0;
+      this.active.y += 1;
+      this.dirty = true;
     }
   }
 
