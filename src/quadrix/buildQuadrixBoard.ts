@@ -92,7 +92,7 @@ export interface QuadrixBoardBuiltModel {
   createExportRoot: () => THREE.Group;
   syncVisuals: (force?: boolean) => void;
   updateGame: (deltaSec: number) => void;
-  setOnStateChange: (cb: (snap: TetrisSnapshot) => void) => void;
+  setOnStateChange: (cb: (snap: TetrisSnapshot, meshVisibilityChanged: boolean) => void) => void;
 }
 
 /**
@@ -106,7 +106,7 @@ export function createQuadrixBoardModel(opts?: {
   const initialPose: PosePreset = opts?.initialPose ?? 'a-pose';
   const wireframe = Boolean(opts?.wireframe);
   let showGhost = true;
-  let onStateChange: ((snap: TetrisSnapshot) => void) | null = null;
+  let onStateChange: ((snap: TetrisSnapshot, meshVisibilityChanged: boolean) => void) | null = null;
 
   const engine = new QuadrixTetrisEngine();
   const mats = createQuadrixMaterialSet(wireframe);
@@ -387,7 +387,7 @@ export function createQuadrixBoardModel(opts?: {
         changed = true;
       }
     }
-    if (!changed) return;
+    if (!changed) return false;
 
     for (const batch of allLockedBatches) batch.names.length = 0;
     for (let index = 0; index < lockedState.length; index++) {
@@ -414,6 +414,7 @@ export function createQuadrixBoardModel(opts?: {
         mesh.computeBoundingSphere();
       }
     }
+    return true;
   };
 
   // 4 active falling piece cells
@@ -463,15 +464,22 @@ export function createQuadrixBoardModel(opts?: {
     cell.glass.material = bundle.outerShell;
   };
 
+  const setVisibility = (object: THREE.Object3D, visible: boolean) => {
+    if (object.visible === visible) return false;
+    object.visible = visible;
+    return true;
+  };
+
   const layoutMiniPiece = (
     pool: PooledCell[],
     key: QuadrixTetrominoKey | null,
     centerY: number,
     miniPitch: number,
   ) => {
+    let visibilityChanged = false;
     if (!key) {
-      for (const c of pool) c.group.visible = false;
-      return;
+      for (const cell of pool) visibilityChanged = setVisibility(cell.group, false) || visibilityChanged;
+      return visibilityChanged;
     }
     const coords = getTetrominoPreviewCells(key);
     let minX = Infinity;
@@ -490,14 +498,12 @@ export function createQuadrixBoardModel(opts?: {
     for (let i = 0; i < pool.length; i++) {
       const cell = pool[i];
       const pt = coords[i];
-      if (!pt) {
-        cell.group.visible = false;
-        continue;
-      }
-      cell.group.visible = true;
+      visibilityChanged = setVisibility(cell.group, Boolean(pt)) || visibilityChanged;
+      if (!pt) continue;
       cell.group.position.set((pt[0] - midX) * miniPitch, centerY + (pt[1] - midY) * miniPitch, 0.024);
       applyPieceMaterials(cell, key);
     }
+    return visibilityChanged;
   };
 
   const syncVisuals = (force = false) => {
@@ -506,18 +512,15 @@ export function createQuadrixBoardModel(opts?: {
     engine.clearDirty();
 
     // 1. Update 20x10 locked cells
-    syncLockedCells(snap);
+    let meshVisibilityChanged = syncLockedCells(snap);
 
     // 2. Update active piece cells
     for (let i = 0; i < activePool.length; i++) {
       const cell = activePool[i];
       const pt = snap.activeCells[i];
-      if (!pt) {
-        cell.group.visible = false;
-        continue;
-      }
+      meshVisibilityChanged = setVisibility(cell.group, Boolean(pt)) || meshVisibilityChanged;
+      if (!pt) continue;
       const [wx, wy] = cellToWorld(pt.col, pt.row);
-      cell.group.visible = true;
       cell.group.position.set(wx, wy, 0.006);
       applyPieceMaterials(cell, pt.key);
     }
@@ -526,25 +529,24 @@ export function createQuadrixBoardModel(opts?: {
     for (let i = 0; i < ghostPool.length; i++) {
       const m = ghostPool[i];
       const pt = snap.ghostCells[i];
-      if (!showGhost || !pt || snap.status === 'gameover'
-          || snap.activeCells.some(({ col, row }) => col === pt.col && row === pt.row)) {
-        m.visible = false;
-        continue;
-      }
+      const visible = showGhost && pt && snap.status !== 'gameover'
+        && !snap.activeCells.some(({ col, row }) => col === pt.col && row === pt.row);
+      meshVisibilityChanged = setVisibility(m, Boolean(visible)) || meshVisibilityChanged;
+      if (!visible) continue;
       const [wx, wy] = cellToWorld(pt.col, pt.row);
-      m.visible = true;
       m.position.set(wx, wy, 0.027);
       ghostMat.color.set(ALL_TETROMINO_SPECS[pt.key].hex);
     }
 
     // 4. Update Hold & 3-Next miniature 3D wings
-    layoutMiniPiece(holdPool, snap.holdPiece, 0, CELL_PITCH * 0.74);
+    meshVisibilityChanged = layoutMiniPiece(holdPool, snap.holdPiece, 0, CELL_PITCH * 0.74) || meshVisibilityChanged;
     const nextYs = [0.135, 0.0, -0.135];
     for (let s = 0; s < 3; s++) {
-      layoutMiniPiece(nextPools[s], snap.nextQueue[s] ?? null, nextYs[s], CELL_PITCH * 0.70);
+      const changed = layoutMiniPiece(nextPools[s], snap.nextQueue[s] ?? null, nextYs[s], CELL_PITCH * 0.70);
+      meshVisibilityChanged ||= changed;
     }
 
-    onStateChange?.(snap);
+    onStateChange?.(snap, meshVisibilityChanged);
   };
 
   const createExportRoot = () => {
@@ -695,7 +697,7 @@ export function createQuadrixBoardModel(opts?: {
     },
     setOnStateChange: (cb) => {
       onStateChange = cb;
-      cb(engine.getSnapshot());
+      cb(engine.getSnapshot(), true);
     },
   };
 }

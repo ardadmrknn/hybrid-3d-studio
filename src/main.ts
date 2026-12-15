@@ -964,15 +964,23 @@ function getActivePickables(): THREE.Mesh[] {
   return activeChar.id === 'corvette' ? meshes : meshes.filter((m) => isObjectChainVisible(m));
 }
 
+function countMeshInstances(mesh: THREE.Mesh): number {
+  return mesh instanceof THREE.InstancedMesh ? mesh.count : 1;
+}
+
+function countMeshTriangles(mesh: THREE.Mesh): number {
+  const geometry = mesh.geometry;
+  return (geometry.index?.count ?? geometry.attributes.position.count) * countMeshInstances(mesh) / 3;
+}
+
 function computeStats() {
   let tris = 0;
   let meshCount = 0;
   activeChar.root.traverse((c) => {
     const m = c as THREE.Mesh;
     if (m.isMesh && m.geometry !== pivotGeo && isObjectChainVisible(m)) {
-      meshCount += 1;
-      const g = m.geometry;
-      tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+      meshCount += countMeshInstances(m);
+      tris += countMeshTriangles(m);
     }
   });
   const activeNodesCount = Object.values(activeChar.runtime.nodes).filter((n) => isObjectChainVisible(n)).length;
@@ -983,10 +991,29 @@ function computeStats() {
   };
 }
 
+let shownModelStats: (ReturnType<typeof computeStats> & { jointCount: number }) | undefined;
+
 function updateStatsUI() {
   const st = computeStats();
   const visibleJoints = Object.values(activeChar.runtime.joints).filter((j) => isObjectChainVisible(j.node)).length;
+  if (shownModelStats?.tris === st.tris
+      && shownModelStats.meshCount === st.meshCount
+      && shownModelStats.nodeCount === st.nodeCount
+      && shownModelStats.jointCount === visibleJoints) return;
+  shownModelStats = { ...st, jointCount: visibleJoints };
   modelStatsEl.innerHTML = `Üçgen: <strong>${st.tris.toLocaleString('tr-TR')}</strong> · Mesh: <strong>${st.meshCount}</strong> · Bileşen: <strong>${st.nodeCount}</strong> · Eklem: <strong>${visibleJoints}</strong>`;
+}
+
+function countBoardPartTriangles(part: THREE.Object3D): number {
+  let triangles = 0;
+  const visit = (object: THREE.Object3D) => {
+    if (!object.visible || (object !== part && activeChar.runtime.nodes[object.name] === object)) return;
+    const mesh = object as THREE.Mesh;
+    if (mesh.isMesh && mesh.geometry !== pivotGeo) triangles += countMeshTriangles(mesh);
+    for (const child of object.children) visit(child);
+  };
+  visit(part);
+  return triangles;
 }
 
 function buildPartsManifest() {
@@ -1003,6 +1030,9 @@ function buildPartsManifest() {
   const parts = Object.entries(activeChar.runtime.nodes)
     .filter(([id, node]) => id !== rootKey && isObjectChainVisible(node))
     .map(([id, node]) => {
+      if (activeChar.id === 'quadrix-board') {
+        return { name: id, kind: 'part', module: id, triangles: Math.round(countBoardPartTriangles(node)) };
+      }
       let triangles = 0;
       node.traverse((c) => {
         const m = c as THREE.Mesh;
@@ -1093,10 +1123,23 @@ exportGlbBtn.addEventListener('click', () => {
 });
 
 // ==================== CHARACTER SWITCHER ====================
+const shownTetrisHud: { score?: number; level?: number; lines?: number; status?: TetrisSnapshot['status'] } = {};
+
 function syncTetrisHudFromSnapshot(snap: TetrisSnapshot) {
-  tetrisScoreEl.textContent = snap.score.toLocaleString('tr-TR');
-  tetrisLevelEl.textContent = String(snap.level);
-  tetrisLinesEl.textContent = String(snap.lines);
+  if (shownTetrisHud.score !== snap.score) {
+    shownTetrisHud.score = snap.score;
+    tetrisScoreEl.textContent = snap.score.toLocaleString('tr-TR');
+  }
+  if (shownTetrisHud.level !== snap.level) {
+    shownTetrisHud.level = snap.level;
+    tetrisLevelEl.textContent = String(snap.level);
+  }
+  if (shownTetrisHud.lines !== snap.lines) {
+    shownTetrisHud.lines = snap.lines;
+    tetrisLinesEl.textContent = String(snap.lines);
+  }
+  if (shownTetrisHud.status === snap.status) return;
+  shownTetrisHud.status = snap.status;
   tetrisStatusEl.dataset.state = snap.status;
   if (snap.status === 'playing') {
     tetrisStatusEl.textContent = 'Oynanıyor';
@@ -1113,7 +1156,10 @@ function syncTetrisHudFromSnapshot(snap: TetrisSnapshot) {
   }
 }
 
-quadrixBoardBuilt.setOnStateChange(syncTetrisHudFromSnapshot);
+quadrixBoardBuilt.setOnStateChange((snap, meshVisibilityChanged) => {
+  syncTetrisHudFromSnapshot(snap);
+  if (meshVisibilityChanged && activeChar.id === 'quadrix-board') updateStatsUI();
+});
 
 function syncCorvetteHudFromState(st: CorvetteInteractiveState) {
   const allOpen = st.doorL && st.doorR && st.hood && st.rearHatch && !st.roofClosed;
@@ -1336,6 +1382,7 @@ function readTetrisSeed(): number | undefined {
   if (!raw) return undefined;
   const seed = Number(raw);
   if (!Number.isSafeInteger(seed)) {
+    shownTetrisHud.status = undefined;
     tetrisStatusEl.textContent = 'Geçersiz seed / Invalid seed';
     return undefined;
   }
