@@ -1674,7 +1674,9 @@ function animate() {
 
   if (activeChar.id === 'quadrix-board') quadrixBoardBuilt.updateGame(delta);
   if (!manualMode) {
-    activeChar.animator.update(delta * animSpeed, elapsed);
+    const motionDelta = delta * animSpeed;
+    if (activeChar.id === 'corvette') corvetteBuilt.animator.update(motionDelta, elapsed, delta);
+    else activeChar.animator.update(motionDelta, elapsed);
   }
   if (activeChar.id === 'robot') {
     robotNative.materials.coreEmissive.emissiveIntensity = 0.45 + Math.sin(elapsed * 2.8) * 0.12;

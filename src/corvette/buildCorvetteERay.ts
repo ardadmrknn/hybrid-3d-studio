@@ -29,10 +29,14 @@ export interface CorvetteInteractiveState {
   steerDeg: number;
 }
 
+interface CorvetteAnimator extends CharacterAnimator {
+  update: (deltaSec: number, elapsedSec?: number, mechanicalDeltaSec?: number) => void;
+}
+
 export interface CorvetteBuiltModel {
   root: THREE.Group;
   runtime: CharacterRuntime;
-  animator: CharacterAnimator;
+  animator: CorvetteAnimator;
   ready: Promise<void>;
   togglePart: (part: CorvettePartToggle) => void;
   setAllOpen: (open: boolean) => void;
@@ -426,7 +430,7 @@ export function createCorvetteERayModel(opts?: {
 
   let activeClip: AnimationClipId = initialPose;
   const mixer = new THREE.AnimationMixer(root);
-  const animator: CharacterAnimator = {
+  const animator: CorvetteAnimator = {
     mixer,
     get activeId() {
       return activeClip;
@@ -446,8 +450,8 @@ export function createCorvetteERayModel(opts?: {
     stopAll: () => {
       mixer.stopAllAction();
     },
-    update: (deltaSec: number, elapsedSec?: number) => {
-      const alpha = 1 - Math.exp(-Math.min(0.1, deltaSec) * 9.5);
+    update: (deltaSec, elapsedSec, mechanicalDeltaSec = deltaSec) => {
+      const alpha = 1 - Math.exp(-Math.min(0.1, mechanicalDeltaSec) * 9.5);
       const t = elapsedSec ?? 0;
 
       const tDoorL = THREE.MathUtils.degToRad(state.doorL ? -58 : 0);
@@ -463,7 +467,7 @@ export function createCorvetteERayModel(opts?: {
       steeringAngle = THREE.MathUtils.lerp(steeringAngle, tSteer, alpha);
       syncSteering();
 
-      const travelStep = Math.max(0, deltaSec) / ROOF_TRAVEL_SECONDS;
+      const travelStep = Math.max(0, mechanicalDeltaSec) / ROOF_TRAVEL_SECONDS;
       roofTravel = THREE.MathUtils.clamp(roofTravel + (state.roofClosed ? -travelStep : travelStep), 0, 1);
       syncHardtop();
 
