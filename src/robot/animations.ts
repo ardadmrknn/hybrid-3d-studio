@@ -3,6 +3,12 @@ import type { ScoutRobotRuntime } from './buildScoutRobot.ts';
 
 export type AnimationClipId = 'a-pose' | 'side-neutral' | 'idle' | 'walk' | 'wave' | 'hover';
 
+// Measured from the lower boot's sole in one step. The other step mirrors it.
+const WALK_ROOT_HEIGHT_MM = [
+  -14.25, -13.72, -12.45, -10.55, -8.18, -5.57, -2.95, -0.61, 1.18, 4.78, 5.99, 3.79,
+  -0.78, 3.79, 5.99, 4.78, 1.18, -0.61, -2.95, -5.57, -8.18, -10.55, -12.45, -13.72,
+];
+
 function quatTrack(
   nodeName: string,
   times: number[],
@@ -81,20 +87,37 @@ export function createScoutRobotAnimator(
     quatTrack('shoulder-r', [0, 2, 4], [[0, 0, -18], [2, 0, -21], [0, 0, -18]]),
     quatTrack('elbow-l', [0, 2, 4], [[-12, 0, 0], [-16, 0, 0], [-12, 0, 0]]),
     quatTrack('elbow-r', [0, 2, 4], [[-12, 0, 0], [-16, 0, 0], [-12, 0, 0]]),
-    rootHeightTrack([0, 2, 4], [0, 0.008, 0]),
+    rootHeightTrack([0, 4], [0, 0]),
   ]);
 
-  const walkClip = new THREE.AnimationClip('walk', 1.2, [
-    rootHeightTrack([0, 0.3, 0.6, 0.9, 1.2], [0, 0.018, 0, 0.018, 0]),
+  const walkDuration = 1.2;
+  const walkFrames = 2 * WALK_ROOT_HEIGHT_MM.length;
+  const walkTimes = Array.from({ length: walkFrames + 1 }, (_, frame) => frame * walkDuration / walkFrames);
+  const walkStrides = walkTimes.map((time) => Math.cos(time / walkDuration * Math.PI * 2));
+  const walkHeights = walkTimes.map((_, frame) => WALK_ROOT_HEIGHT_MM[frame % WALK_ROOT_HEIGHT_MM.length] * 0.001);
+  const walkLegTracks = (side: 'l' | 'r', direction: 1 | -1) => {
+    const steps = walkStrides.map((sample) => {
+      const stride = sample * direction;
+      const lift = Math.max(0, -stride);
+      const thigh = -24 * stride;
+      const knee = 6 + 30 * lift * lift;
+      // Counter the leg and pelvis pitch before rolling the boot from heel to toe.
+      const ankle = -3 - thigh - knee - 7 * stride + 23 * lift;
+      return { thigh, knee, ankle };
+    });
+    return [
+      quatTrack(`thigh-${side}`, walkTimes, steps.map(({ thigh }) => [thigh, 0, 3 * direction])),
+      quatTrack(`knee-${side}`, walkTimes, steps.map(({ knee }) => [knee, 0, 0])),
+      quatTrack(`ankle-${side}`, walkTimes, steps.map(({ ankle }) => [ankle, 0, -3 * direction])),
+    ];
+  };
+  const walkClip = new THREE.AnimationClip('walk', walkDuration, [
+    rootHeightTrack(walkTimes, walkHeights),
     quatTrack('pelvis', [0, 0.3, 0.6, 0.9, 1.2], [[3, -5, 1.5], [3, 0, 0], [3, 5, -1.5], [3, 0, 0], [3, -5, 1.5]]),
     quatTrack('torso-chest', [0, 0.3, 0.6, 0.9, 1.2], [[4, 6, -1], [4, 0, 0], [4, -6, 1], [4, 0, 0], [4, 6, -1]]),
     quatTrack('helmet', [0, 0.6, 1.2], [[-3, -3, 0], [-3, 3, 0], [-3, -3, 0]]),
-    quatTrack('thigh-l', [0, 0.3, 0.6, 0.9, 1.2], [[-28, 0, 3], [0, 0, 3], [24, 0, 3], [-12, 0, 3], [-28, 0, 3]]),
-    quatTrack('knee-l', [0, 0.3, 0.6, 0.9, 1.2], [[8, 0, 0], [16, 0, 0], [10, 0, 0], [52, 0, 0], [8, 0, 0]]),
-    quatTrack('ankle-l', [0, 0.3, 0.6, 0.9, 1.2], [[12, 0, -3], [-6, 0, -3], [-18, 0, -3], [5, 0, -3], [12, 0, -3]]),
-    quatTrack('thigh-r', [0, 0.3, 0.6, 0.9, 1.2], [[24, 0, -3], [-12, 0, -3], [-28, 0, -3], [0, 0, -3], [24, 0, -3]]),
-    quatTrack('knee-r', [0, 0.3, 0.6, 0.9, 1.2], [[10, 0, 0], [52, 0, 0], [8, 0, 0], [16, 0, 0], [10, 0, 0]]),
-    quatTrack('ankle-r', [0, 0.3, 0.6, 0.9, 1.2], [[-18, 0, 3], [5, 0, 3], [12, 0, 3], [-6, 0, 3], [-18, 0, 3]]),
+    ...walkLegTracks('l', 1),
+    ...walkLegTracks('r', -1),
     quatTrack('shoulder-l', [0, 0.3, 0.6, 0.9, 1.2], [[24, 0, 8], [0, 0, 8], [-26, 0, 8], [0, 0, 8], [24, 0, 8]]),
     quatTrack('elbow-l', [0, 0.6, 1.2], [[-18, 0, 0], [-36, 0, 0], [-18, 0, 0]]),
     quatTrack('shoulder-r', [0, 0.3, 0.6, 0.9, 1.2], [[-26, 0, -8], [0, 0, -8], [24, 0, -8], [0, 0, -8], [-26, 0, -8]]),
