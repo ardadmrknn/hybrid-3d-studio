@@ -4,6 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { createScoutExplorerRobotModel } from './robot/buildScoutRobot.ts';
 import { createScoutRobotAnimator } from './robot/animations.ts';
+import { createScoutExportSnapshot } from './robot/exportScout.ts';
 import { createLocalMeshLunaModel, lunaModelPath } from './luna/buildLocalMeshLuna.ts';
 import { createLocalMeshKitsuneModel, kitsuneModelPath } from './kitsune/buildLocalMeshKitsune.ts';
 import { createQuadrixPiecesModel } from './quadrix/buildQuadrixPieces.ts';
@@ -69,9 +70,10 @@ function attachPivotMarkers(entry: CharacterEntry) {
 
 // ==================== BUILD SCOUT ROBOT (SYNC) ====================
 const { root: robotRoot, runtime: robotNative } = createScoutExplorerRobotModel({
-  initialPose: initialPoseParam,
+  initialPose: 'a-pose',
   showAsymmetricBackpackRail: true,
 });
+const createScoutExportRoot = createScoutExportSnapshot(robotRoot, robotNative.backpackRailGroup);
 const robotAnimator = createScoutRobotAnimator(robotRoot, robotNative);
 
 const robotRuntime: CharacterRuntime = {
@@ -1121,6 +1123,7 @@ exportGlbBtn.addEventListener('click', () => {
     selection.target = quadrixBoardBuilt.createExportRoot();
     selection.slug = 'quadrix-board';
   } else if (activeChar.id === 'robot') {
+    selection.target = createScoutExportRoot();
     animations = Object.values(robotAnimator.clips);
   }
   const exporter = new GLTFExporter();
