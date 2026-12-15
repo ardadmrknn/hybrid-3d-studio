@@ -3,10 +3,11 @@ import {
   type LocalMeshCharacterBuiltModel,
   type LocalMeshCharacterOptions,
 } from '../shared/buildLocalMeshCharacter.ts';
+import { modelAssetPaths } from '../shared/modelAssetPaths.ts';
 
 export type LocalMeshLunaOptions = LocalMeshCharacterOptions;
 export type LocalMeshLunaBuiltModel = LocalMeshCharacterBuiltModel;
-export const lunaModelPath = 'models/luna-localmesh.glb?v=4e919eb5';
+export const lunaModelPath = modelAssetPaths.luna;
 
 /**
  * Loads Luna's authored skeleton and the four glTF motion clips.

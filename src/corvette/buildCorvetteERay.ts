@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadOnDemand } from '../shared/loadOnDemand.ts';
+import { modelAssetPaths } from '../shared/modelAssetPaths.ts';
 import { createHardtopPose, HATCH_OPEN_ANGLE, rearHatchLift, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
 import { corvetteExportNodes, createCorvetteExport, type CorvetteRestTransform } from './exportCorvette.ts';
 import { frontWheelYaw } from './steering.ts';
@@ -240,7 +241,7 @@ export function createCorvetteERayModel(opts?: {
   };
 
   const loader = new GLTFLoader();
-  const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb?v=4e0b06d6`, window.location.href).href;
+  const glbUrl = new URL(`${import.meta.env.BASE_URL}${modelAssetPaths.corvette}`, window.location.href).href;
 
   const load = loadOnDemand(async () => {
     const gltf = await loader.loadAsync(glbUrl);
