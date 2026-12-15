@@ -171,15 +171,15 @@
       </section>
     </aside>
 
-    <div class="about-modal" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title" hidden>
-      <div class="about-backdrop" id="about-backdrop"></div>
+    <dialog class="about-modal" id="about-modal" aria-labelledby="about-title">
+      <div class="about-backdrop" id="about-backdrop" aria-hidden="true"></div>
       <div class="about-dialog">
         <div class="about-header">
           <div>
             <span class="badge">Hibrit 3B Mimari</span>
             <h2 id="about-title">img2threejs + Three.js Nasıl Çalışır?</h2>
           </div>
-          <button id="close-about" class="icon-btn" aria-label="Kapat">✕</button>
+          <button id="close-about" class="icon-btn" type="button" aria-label="Kapat" autofocus>✕</button>
         </div>
 
         <p class="about-lead">
@@ -271,7 +271,7 @@
           <span><strong>Kontroller:</strong> Sol tık döndür · Sağ tık kaydır · Tekerlek yakınlaştır · Parçaya tıkla = eklem seç</span>
         </div>
       </div>
-    </div>
+    </dialog>
 
     <div class="tetris-touch-pad" id="tetris-touch-pad" role="group" aria-label="Tetris Oyun Tuşları" hidden>
       <div class="tpad-row">

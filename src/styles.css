@@ -649,15 +649,25 @@ body.eval-mode .mobile-dock {
 .about-modal {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 18px;
+  color: inherit;
+  background: transparent;
+}
+
+.about-modal[open] {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
 }
 
-.about-modal[hidden] {
-  display: none;
+.about-modal::backdrop {
+  background: transparent;
 }
 
 .about-backdrop {

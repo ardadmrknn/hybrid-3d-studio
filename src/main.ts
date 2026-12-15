@@ -428,7 +428,8 @@ document.getElementById('close-panel-mobile')!.addEventListener('click', () => {
 });
 
 // ==================== ABOUT / SHOWCASE MODAL ====================
-const aboutModal = document.getElementById('about-modal')!;
+const aboutModal = document.getElementById('about-modal') as HTMLDialogElement;
+const aboutTrigger = document.getElementById('open-about') as HTMLButtonElement;
 const refImgRobot = document.getElementById('ref-img-robot') as HTMLImageElement;
 const refImgLuna = document.getElementById('ref-img-luna') as HTMLImageElement;
 const refImgKitsune = document.getElementById('ref-img-kitsune') as HTMLImageElement;
@@ -437,6 +438,7 @@ const refImgCorvette = document.getElementById('ref-img-corvette') as HTMLImageE
 let refsLoaded = false;
 
 function openAboutModal() {
+  if (aboutModal.open) return;
   if (activeChar.id === 'quadrix-board' && quadrixBoardBuilt.engine.getStatus() === 'playing') {
     quadrixBoardBuilt.engine.pause();
     quadrixBoardBuilt.syncVisuals(true);
@@ -452,21 +454,17 @@ function openAboutModal() {
     refImgCorvette.src = `${baseUrl}refs/corvette-views.webp`;
     refsLoaded = true;
   }
-  aboutModal.hidden = false;
+  aboutModal.showModal();
 }
 
 function closeAboutModal() {
-  aboutModal.hidden = true;
+  aboutModal.close();
 }
 
-document.getElementById('open-about')!.addEventListener('click', openAboutModal);
+aboutTrigger.addEventListener('click', openAboutModal);
 document.getElementById('close-about')!.addEventListener('click', closeAboutModal);
 document.getElementById('about-backdrop')!.addEventListener('click', closeAboutModal);
-document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && !aboutModal.hidden) {
-    closeAboutModal();
-  }
-});
+aboutModal.addEventListener('close', () => aboutTrigger.focus({ preventScroll: true }));
 document.querySelectorAll<HTMLButtonElement>('.ref-jump').forEach((btn) => {
   btn.addEventListener('click', () => {
     const charId = btn.dataset.jumpChar as CharacterId;
@@ -1406,7 +1404,7 @@ tpadButtons.forEach((btn) => {
 });
 
 window.addEventListener('keydown', (ev) => {
-  if (activeChar.id !== 'quadrix-board' || !aboutModal.hidden) return;
+  if (activeChar.id !== 'quadrix-board' || aboutModal.open) return;
   const tag = (ev.target as HTMLElement | null)?.tagName;
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
