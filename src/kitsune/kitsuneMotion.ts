@@ -1,14 +1,44 @@
 import type { AnimationClipId } from '../types/character.ts';
 
+const WALK_ANGULAR_RATE = 4.4;
+
 export const KITSUNE_CLIP_DURATIONS = {
   idle: Math.PI * 20,
-  walk: Math.PI * 2 / 4.4,
+  walk: Math.PI * 2 / WALK_ANGULAR_RATE,
   wave: Math.PI * 2 / 5.2,
   hover: Math.PI * 20,
 } as const;
 
 type SetBodyAxis = (x: number, y: number, z: number) => void;
 type SetBoneDegrees = (name: string, x: number, y: number, z: number) => void;
+
+// Body offsets from the lowest skinned boot vertex with 1.8 mm of floor clearance.
+// The samples span one cycle at the studio's 0.96 m model height.
+const WALK_BODY_HEIGHT_MM = [
+  -0.42, 3.58, 4.09, 0.03, -1.35, -3.36, -5.83, -8.31, -10.39, -11.78,
+  -12.26, -11.78, -10.39, -8.31, -5.83, -3.36, -1.35, 0.03, 4.09, 3.58,
+  -0.42, 3.62, 4.47, 0.44, -1.45, -3.62, -6.20, -8.75, -10.87, -12.25,
+  -12.74, -12.25, -10.87, -8.75, -6.20, -3.62, -1.45, 0.44, 4.47, 3.62,
+];
+
+function sampleWalkBodyHeight(t: number): number {
+  const count = WALK_BODY_HEIGHT_MM.length;
+  const cycles = t / KITSUNE_CLIP_DURATIONS.walk;
+  const sample = (cycles - Math.floor(cycles)) * count;
+  const index = Math.floor(sample);
+  const phase = sample - index;
+  const before = WALK_BODY_HEIGHT_MM[(index + count - 1) % count];
+  const start = WALK_BODY_HEIGHT_MM[index];
+  const end = WALK_BODY_HEIGHT_MM[(index + 1) % count];
+  const after = WALK_BODY_HEIGHT_MM[(index + 2) % count];
+  // Periodic Catmull-Rom interpolation keeps the body's vertical velocity continuous.
+  const startSlope = (end - before) * 0.5;
+  const endSlope = (after - start) * 0.5;
+  const span = end - start;
+  const height = start + phase * (startSlope + phase *
+    (3 * span - 2 * startSlope - endSlope + phase * (startSlope + endSlope - 2 * span)));
+  return height * 0.001;
+}
 
 /** Sample the same bone and body motion in the studio and portable GLB. */
 export function applyKitsuneMotion(
@@ -33,21 +63,26 @@ export function applyKitsuneMotion(
     return;
   }
   if (id === 'walk') {
-    const w = t * 4.4;
+    const w = t * WALK_ANGULAR_RATE;
     const s = Math.sin(w);
     const liftL = Math.max(0, -s);
     const liftR = Math.max(0, s);
-    setBodyPosition(0, baseY + Math.abs(Math.sin(w)) * 0.014, 0);
+    const kneeL = 6 + liftL * liftL * 34;
+    const kneeR = 6 + liftR * liftR * 34;
+    const thighL = -s * 24;
+    const thighR = s * 24;
+    setBodyPosition(0, baseY + sampleWalkBodyHeight(t), 0);
     setBodyRotation(0, turntableEnabled ? t * 0.48 : 0, 0);
     setBoneDeg('hips', 0, s * 6, s * 2.5);
     setBoneDeg('chest', 4, -s * 8, -s * 2);
     setBoneDeg('head', -3, s * 4, 0);
-    setBoneDeg('thigh_l', -s * 28, 0, 2);
-    setBoneDeg('shin_l', 8 + liftL * 42, 0, 0);
-    setBoneDeg('foot_l', -s * 12 - liftL * 10, 0, 0);
-    setBoneDeg('thigh_r', s * 28, 0, -2);
-    setBoneDeg('shin_r', 8 + liftR * 42, 0, 0);
-    setBoneDeg('foot_r', s * 12 - liftR * 10, 0, 0);
+    setBoneDeg('thigh_l', thighL, 0, 2);
+    setBoneDeg('shin_l', kneeL, 0, 0);
+    // Cancel the leg pitch, then roll the stance boot and point the lifted boot.
+    setBoneDeg('foot_l', -thighL - kneeL - s * 7 + liftL * 23, 0, 0);
+    setBoneDeg('thigh_r', thighR, 0, -2);
+    setBoneDeg('shin_r', kneeR, 0, 0);
+    setBoneDeg('foot_r', -thighR - kneeR + s * 7 + liftR * 23, 0, 0);
     setBoneDeg('upper_arm_l', s * 24, 0, -8);
     setBoneDeg('forearm_l', -16 - Math.max(0, -s) * 16, 0, 0);
     setBoneDeg('upper_arm_r', -s * 24, 0, 8);
