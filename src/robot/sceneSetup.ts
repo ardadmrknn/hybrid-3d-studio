@@ -154,6 +154,7 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
       keyLight.color.setHex(0xffffff);
       keyLight.intensity = 2.35;
       keyLight.position.set(-2.4, 4.2, 3.6);
+      fillLight.color.setHex(0xe6eefc);
       fillLight.intensity = 0.72;
       rimLight.color.setHex(0xecf4ff);
       rimLight.intensity = 2.15;
@@ -169,22 +170,28 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
       keyLight.color.setHex(0xffeed8);
       keyLight.intensity = 2.8;
       keyLight.position.set(-2.2, 3.8, 3.2);
+      fillLight.color.setHex(0xe6eefc);
       fillLight.intensity = 0.55;
       rimLight.color.setHex(0x56b6ff);
       rimLight.intensity = 1.85;
+      rimLight.position.set(0.5, 3.0, -4.0);
       contactBlob.visible = true;
     } else if (preset === 'grazing') {
       // Grazing inspection light
       scene.background = new THREE.Color(0x282b30);
       scene.environmentIntensity = 0.25;
       renderer.toneMappingExposure = 1.05;
+      hemiLight.color.setHex(0xf4f6fa);
+      hemiLight.groundColor.setHex(0x7a7674);
       hemiLight.intensity = 0.22;
       keyLight.color.setHex(0xfff4e0);
       keyLight.intensity = 3.8;
       keyLight.position.set(4.5, 0.75, 1.8);
+      fillLight.color.setHex(0xe6eefc);
       fillLight.intensity = 0.15;
       rimLight.color.setHex(0xdbe8ff);
       rimLight.intensity = 0.45;
+      rimLight.position.set(0.5, 3.0, -4.0);
       contactBlob.visible = false;
     } else {
       // Controlled warm/cool contrast for deterministic showcase captures.
@@ -269,6 +276,7 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
     }
   };
 
+  applyLightingPreset('reference');
   applyCameraPreset('hero');
 
   return {
