@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadOnDemand } from '../shared/loadOnDemand.ts';
-import { createHardtopPose, HATCH_OPEN_ANGLE, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
+import { createHardtopPose, HATCH_OPEN_ANGLE, rearHatchLift, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
 import { corvetteExportNodes, createCorvetteExport, type CorvetteRestTransform } from './exportCorvette.ts';
 import { frontWheelYaw } from './steering.ts';
 import type {
@@ -159,10 +159,20 @@ export function createCorvetteERayModel(opts?: {
     materialName: 'corvette-riptide-blue-metallic',
   };
 
+  const syncRearHatch = (angle: number) => {
+    if (!rearHatchPivot) return;
+    rearHatchPivot.rotation.x = angle;
+    rearHatchPivot.position.set(
+      rearRest.x,
+      rearRest.y + explodeFactor * 0.34 + rearHatchLift(angle),
+      rearRest.z - explodeFactor * 0.24,
+    );
+  };
+
   const syncHardtop = () => {
     const phase = roofTravel;
     sampleHardtop(phase, hardtopPose);
-    if (rearHatchPivot) rearHatchPivot.rotation.x = Math.min(manualHatchAngle, hardtopPose.hatchAngle);
+    syncRearHatch(Math.min(manualHatchAngle, hardtopPose.hatchAngle));
 
     if (roofPivot) {
       roofPivot.position.set(roofRest.x, roofRest.y + hardtopPose.lift, roofRest.z + hardtopPose.setback);
@@ -205,9 +215,7 @@ export function createCorvetteERayModel(opts?: {
     if (hoodPivot) {
       hoodPivot.position.set(hoodRest.x, hoodRest.y + explodeFactor * 0.30, hoodRest.z + explodeFactor * 0.24);
     }
-    if (rearHatchPivot) {
-      rearHatchPivot.position.set(rearRest.x, rearRest.y + explodeFactor * 0.34, rearRest.z - explodeFactor * 0.24);
-    }
+    if (rearHatchPivot) syncRearHatch(rearHatchPivot.rotation.x);
   };
 
   const applyPosePreset = (preset: PosePreset) => {

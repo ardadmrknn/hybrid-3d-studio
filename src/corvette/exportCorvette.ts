@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createHardtopPose, HATCH_OPEN_ANGLE, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
+import { createHardtopPose, HATCH_OPEN_ANGLE, rearHatchLift, ROOF_TRAVEL_SECONDS, sampleHardtop } from './hardtop.ts';
 import { frontWheelYaw } from './steering.ts';
 
 const doorL = 'corvette-door-l';
@@ -20,6 +20,39 @@ export interface CorvetteRestTransform {
   position: THREE.Vector3;
   quaternion: THREE.Quaternion;
   scale: THREE.Vector3;
+}
+
+const motionKeyTolerance = 0.00002;
+const minimumMotionKeyInterval = 1 / 1920;
+const motionProbeFractions = [0.25, 0.5, 0.75];
+
+function refineMotionTimes(baseTimes: number[], sample: (time: number) => number[]): number[] {
+  const times = [baseTimes[0]];
+  function refine(start: number, end: number, first: number[], last: number[]) {
+    const interval = end - start;
+    // Testing both sides of the midpoint catches curvature across a smoothstep inflection.
+    const needsKeys = interval > minimumMotionKeyInterval && motionProbeFractions.some((fraction) =>
+      sample(start + interval * fraction).some((value, index) =>
+        Math.abs(value - THREE.MathUtils.lerp(first[index], last[index], fraction)) > motionKeyTolerance,
+      ),
+    );
+    if (needsKeys) {
+      const middle = start + interval / 2;
+      const middleSample = sample(middle);
+      refine(start, middle, first, middleSample);
+      refine(middle, end, middleSample, last);
+    } else {
+      times.push(end);
+    }
+  }
+
+  let previous = sample(baseTimes[0]);
+  for (let index = 1; index < baseTimes.length; index += 1) {
+    const next = sample(baseTimes[index]);
+    refine(baseTimes[index - 1], baseTimes[index], previous, next);
+    previous = next;
+  }
+  return times;
 }
 
 export function createCorvetteExport(
@@ -57,12 +90,28 @@ export function createCorvetteExport(
     return [new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, times, quaternions)];
   }
 
+  function rearHatchTracks(times: number[], samples: number[]): THREE.KeyframeTrack[] {
+    const rest = restTransforms.get(hatch);
+    if (!rest) return [];
+    return [
+      ...rotationTrack(hatch, times, samples, 'x'),
+      new THREE.VectorKeyframeTrack(`${hatch}.position`, times, samples.flatMap((angle) => [
+        rest.position.x, rest.position.y + rearHatchLift(angle), rest.position.z,
+      ])),
+    ];
+  }
+
   function panelClip(label: string, name: string, degrees: number, axis: 'x' | 'y') {
     const open = THREE.MathUtils.degToRad(degrees);
-    const times = Array.from({ length: 60 }, (_, frame) => frame / 30);
-    const samples = times.map((t) => open *
-      THREE.MathUtils.smoothstep(t, 0, 0.62) * (1 - THREE.MathUtils.smoothstep(t, 1.32, 1.96)));
-    const tracks = rotationTrack(name, times, samples, axis);
+    const baseTimes = Array.from({ length: 60 }, (_, frame) => frame / 30);
+    const sampleAngle = (time: number) => open * THREE.MathUtils.smoothstep(time, 0, 0.62) *
+      (1 - THREE.MathUtils.smoothstep(time, 1.32, 1.96));
+    const times = name === hatch ? refineMotionTimes(baseTimes, (time) => {
+      const angle = sampleAngle(time);
+      return [angle, rearHatchLift(angle)];
+    }) : baseTimes;
+    const samples = times.map(sampleAngle);
+    const tracks = name === hatch ? rearHatchTracks(times, samples) : rotationTrack(name, times, samples, axis);
     if (tracks.length) clips.push(new THREE.AnimationClip(label, -1, tracks));
   }
 
@@ -71,16 +120,20 @@ export function createCorvetteExport(
   panelClip('Frunk', hood, -42, 'x');
   panelClip('Rear Deck', hatch, THREE.MathUtils.radToDeg(HATCH_OPEN_ANGLE), 'x');
 
-  const hardtopTimes = Array.from({ length: 61 }, (_, frame) => frame / 30);
+  const hardtopBaseTimes = Array.from({ length: 61 }, (_, frame) => frame / 30);
   const hardtopPose = createHardtopPose();
-  const hardtopSamples = hardtopTimes.map((time) => {
+  function sampleHardtopAtTime(time: number) {
     const phase = THREE.MathUtils.clamp(time / ROOF_TRAVEL_SECONDS, 0, 1);
     sampleHardtop(phase, hardtopPose);
-    return { ...hardtopPose };
+    return hardtopPose;
+  }
+  const hardtopTimes = refineMotionTimes(hardtopBaseTimes, (time) => {
+    const { hatchAngle, lift, setback, tilt, windowExtension } = sampleHardtopAtTime(time);
+    // Compare angles in radians and window extension as a fraction of full travel.
+    return [hatchAngle, rearHatchLift(hatchAngle), lift, setback, tilt, windowExtension];
   });
-  const hardtopTracks: THREE.KeyframeTrack[] = rotationTrack(
-    hatch, hardtopTimes, hardtopSamples.map((sample) => sample.hatchAngle), 'x',
-  );
+  const hardtopSamples = hardtopTimes.map((time) => ({ ...sampleHardtopAtTime(time) }));
+  const hardtopTracks = rearHatchTracks(hardtopTimes, hardtopSamples.map((sample) => sample.hatchAngle));
   const roofRest = restTransforms.get(roof);
   if (roofRest) {
     hardtopTracks.push(
@@ -105,11 +158,15 @@ export function createCorvetteExport(
     );
   }
   if (hardtopTracks.length) {
+    const lastFrame = hardtopTimes.length - 1;
+    const hardtopDuration = hardtopTimes[lastFrame];
     const reopen = hardtopTracks.map((track) => {
       const reversed = track.clone();
       const stride = track.getValueSize();
       for (let frame = 0; frame < track.times.length; frame += 1) {
-        const from = (track.times.length - 1 - frame) * stride;
+        const source = lastFrame - frame;
+        const from = source * stride;
+        reversed.times[frame] = hardtopDuration - hardtopTimes[source];
         reversed.values.set(track.values.subarray(from, from + stride), frame * stride);
       }
       return reversed;

@@ -3,6 +3,11 @@ import * as THREE from 'three';
 export const ROOF_TRAVEL_SECONDS = 1.65;
 export const HATCH_OPEN_ANGLE = THREE.MathUtils.degToRad(-44);
 
+export function rearHatchLift(angle: number): number {
+  const opening = Math.abs(angle / HATCH_OPEN_ANGLE);
+  return 0.016 * THREE.MathUtils.smoothstep(opening, 0.09, 0.17);
+}
+
 interface HardtopPose {
   lift: number;
   setback: number;
