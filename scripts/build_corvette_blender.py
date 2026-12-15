@@ -1276,7 +1276,7 @@ def build_corvette():
 
     rear_location = Vector((0.0, 2.08, 0.798))
     rear_pivot = new_empty("corvette-rear-hatch", chassis, rear_location)
-    rear_skin = extract_panel_by_id(master_obj, master_bvh, "corvette-rear-deck-skin", PANEL_REAR_HATCH, None, [mats["paint"]], rear_pivot, pivot_loc=rear_location, solidify=0.012)
+    rear_skin = extract_panel_by_id(master_obj, master_bvh, "corvette-rear-deck-skin", PANEL_REAR_HATCH, None, [mats["paint"]], rear_pivot, pivot_loc=rear_location, solidify=0.002)
     extract_panel_liner_by_id(master_obj, "corvette-rear-deck-liner", PANEL_REAR_HATCH, None, mats["interior"], rear_pivot, pivot_loc=rear_location, normal_offset=-0.018, offset=(0.0, 0.0, -0.004), shrink=0.070, solidify=0.005, flip_normals=True)
     for rs_s in (1, -1):
         make_box(f"corvette-hatch-strut-{rs_s}", (0.015, 0.36, 0.015), mats["carbon"], rear_pivot, (rs_s * 0.31, -0.22, -0.03), rot=(-0.22, 0, 0), bevel=0.003)

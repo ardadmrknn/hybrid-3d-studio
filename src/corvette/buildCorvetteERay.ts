@@ -228,7 +228,7 @@ export function createCorvetteERayModel(opts?: {
   };
 
   const loader = new GLTFLoader();
-  const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb?v=8d59b44b`, window.location.href).href;
+  const glbUrl = new URL(`${import.meta.env.BASE_URL}models/corvette-eray.glb?v=b869272c`, window.location.href).href;
 
   const load = loadOnDemand(async () => {
     const gltf = await loader.loadAsync(glbUrl);
