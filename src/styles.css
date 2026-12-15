@@ -1123,6 +1123,14 @@ body.eval-mode .mobile-dock {
       'cams cams cams';
   }
 
+  body[data-theme='corvette'] .cam-pills {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(max-content, 2fr);
+  }
+
+  body[data-theme='corvette'] .cam-pills .pill:last-child {
+    grid-column: auto;
+  }
+
   .panel {
     top: var(--panel-top);
     left: auto;

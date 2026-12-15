@@ -31,7 +31,7 @@ PANEL_BODY = 0
 PANEL_HOOD = 1
 PANEL_DOOR = 2
 PANEL_REAR_HATCH = 3
-PANEL_INTAKE_HOLE = 4
+PANEL_CABIN_OPENING = 4
 
 
 def clear_scene():
@@ -192,6 +192,25 @@ def create_materials():
             metallic=0.04,
             roughness=0.84,
             specular_level=0.12,
+        ),
+        "undertray": make_pbr_mat(
+            "corvette-undertray-molded-graphite",
+            (0.016, 0.021, 0.027, 1.0),
+            metallic=0.12,
+            roughness=0.70,
+            specular_level=0.27,
+        ),
+        "heat_shield": make_pbr_mat(
+            "corvette-underbody-heat-shield",
+            (0.23, 0.218, 0.201, 1.0),
+            metallic=0.74,
+            roughness=0.49,
+        ),
+        "axle_casting": make_pbr_mat(
+            "corvette-underbody-cast-aluminum",
+            (0.21, 0.238, 0.26, 1.0),
+            metallic=0.68,
+            roughness=0.47,
         ),
         "grille": make_pbr_mat(
             "corvette-honeycomb-grille",
@@ -669,8 +688,10 @@ def create_master_cage_with_panel_ids(mats):
             f = bm.faces.new((verts[u][v], verts[u + 1][v], verts[u + 1][v + 1], verts[u][v + 1]))
             if 3 <= u < 13 and v >= 6:
                 f.material_index = PANEL_HOOD
-            elif 14 <= u < 19 and 1 <= v <= 3:
-                f.material_index = PANEL_DOOR
+            elif 14 <= u < 19 and v >= 1:
+                # The painted belt rail belongs to the door. Keep the inner cage faces
+                # for surface evaluation, but let the modeled cabin close the opening.
+                f.material_index = PANEL_DOOR if v <= 4 else PANEL_CABIN_OPENING
             elif 20 <= u < 30 and v >= (7 if u < 22 or u > 28 else 5):
                 # The storage opening flares around the rigid roof and tapers at the nacelles and hinge.
                 f.material_index = PANEL_REAR_HATCH
@@ -711,7 +732,7 @@ def create_master_cage_with_panel_ids(mats):
     me = bpy.data.meshes.new("M_Temp_Corvette_Master")
     bm.to_mesh(me)
     bm.free()
-    for _ in range(4):
+    for _ in range(PANEL_CABIN_OPENING + 1):
         me.materials.append(mats["paint"])
     for p in me.polygons:
         p.use_smooth = True
@@ -1105,10 +1126,6 @@ def build_sculpted_rear_fascia(mats, parent):
         subsurf=0, solidify=0.024, bevel=0.005, weighted_normal=True,
     )
 
-    for fx in (-0.28, -0.09, 0.09, 0.28):
-        yf = 2.138 + tail_sweep_offset(abs(fx)) * 0.92
-        make_box(f"corvette-diffuser-fin-{fx}", (0.015, 0.048, 0.078), mats["carbon"], parent, (fx, yf, 0.242), bevel=0.003)
-
     # Raised Z51 Carbon Flash rear wing tucked flush inside Top-view quarter silhouette
     sp_grid = []
     for ix in range(13):
@@ -1311,6 +1328,211 @@ def reshape_finished_surface(obj, reshape):
     mesh.name = mesh_name
 
 
+def make_underbody_panel(name, rows, material, parent, thickness):
+    panel = build_grid_bmesh(rows)
+    panel.normal_update()
+    if sum(face.normal.z for face in panel.faces) > 0.0:
+        bmesh.ops.reverse_faces(panel, faces=list(panel.faces))
+    return finalize_bmesh_object(
+        name, panel, material, parent, solidify_thickness=thickness,
+        bevel_width=0.003, weighted_normal=True, recalc_normals=False,
+    )
+
+
+def make_underbody_tubes(name, paths, material, parent, segments=12):
+    """Sweep variable-radius castings, pipes and fittings in one mesh per material."""
+    mesh = bmesh.new()
+    for path in paths:
+        rings = []
+        centers = [Vector(point) for point, _ in path]
+        for index, (_, radius) in enumerate(path):
+            tangent = (centers[min(index + 1, len(path) - 1)] - centers[max(0, index - 1)]).normalized()
+            cross_axis = Vector((0, 0, 1)) if abs(tangent.z) < 0.90 else Vector((0, 1, 0))
+            across = tangent.cross(cross_axis).normalized()
+            up = across.cross(tangent)
+            ring = []
+            for segment in range(segments):
+                angle = math.tau * segment / segments
+                radial = across * math.cos(angle) + up * math.sin(angle)
+                ring.append(mesh.verts.new(centers[index] + radial * radius))
+            rings.append(ring)
+        for previous, following in zip(rings, rings[1:]):
+            for index in range(segments):
+                next_index = (index + 1) % segments
+                mesh.faces.new((previous[index], previous[next_index], following[next_index], following[index]))
+        mesh.faces.new(tuple(reversed(rings[0])))
+        mesh.faces.new(tuple(rings[-1]))
+    return finalize_bmesh_object(name, mesh, material, parent, bevel_width=0.002, weighted_normal=True)
+
+
+def build_underbody(mats, chassis):
+    def tray(name, stations, material, thickness):
+        rows = []
+        for y, width, z, edge_lift, nose_sweep in stations:
+            rows.append([
+                (width * t, y + nose_sweep * nose_sweep_offset(abs(width * t)), z + edge_lift * abs(t) ** 3)
+                for t in (-1.0, -0.84, -0.62, -0.33, 0.0, 0.33, 0.62, 0.84, 1.0)
+            ])
+        return make_underbody_panel(f"corvette-{name}", rows, material, chassis, thickness)
+
+    tray("front-undertray", (
+        (front_nose_y(0.0) + 0.041, 0.725, 0.131, 0.014, 1.0),
+        (-2.200, 0.760, 0.137, 0.012, 0.86),
+        (-1.920, 0.771, 0.145, 0.009, 0.10),
+        (-1.765, 0.695, 0.150, 0.010, 0.0),
+        (-1.650, 0.545, 0.156, 0.010, 0.0),
+        (-1.530, 0.443, 0.171, 0.012, 0.0),
+    ), mats["undertray"], 0.026)
+    tray("front-subframe-closeout", (
+        (-1.080, 0.435, 0.163, 0.019, 0.0),
+        (-0.990, 0.485, 0.150, 0.016, 0.0),
+        (-0.905, 0.603, 0.145, 0.011, 0.0),
+        (-0.827, 0.788, 0.148, 0.012, 0.0),
+    ), mats["undertray"], 0.029)
+
+    # The E-Ray places its battery in the structural tunnel between the seats.
+    tray("underbody-tunnel-cover", (
+        (-1.085, 0.132, 0.153, 0.022, 0.0),
+        (-0.908, 0.158, 0.128, 0.018, 0.0),
+        (-0.681, 0.170, 0.126, 0.018, 0.0),
+        (0.445, 0.170, 0.127, 0.018, 0.0),
+        (0.644, 0.156, 0.130, 0.017, 0.0),
+        (0.785, 0.125, 0.155, 0.015, 0.0),
+    ), mats["axle_casting"], 0.042)
+    tray("underbody-tunnel-skid", (
+        (-0.823, 0.108, 0.123, 0.005, 0.0),
+        (-0.683, 0.132, 0.122, 0.007, 0.0),
+        (0.408, 0.132, 0.123, 0.007, 0.0),
+        (0.608, 0.105, 0.127, 0.006, 0.0),
+    ), mats["undertray"], 0.014)
+
+    floor_stations = (
+        (-0.825, 0.141, 0.788, 0.148), (-0.782, 0.158, 0.833, 0.147),
+        (-0.630, 0.160, 0.866, 0.145), (0.308, 0.160, 0.866, 0.145),
+        (0.635, 0.148, 0.825, 0.153), (0.805, 0.124, 0.660, 0.163),
+    )
+    # Low longitudinal beads and folded sill edges keep the floor from reading as a flat slab.
+    floor_profile = ((0.0, 0.005), (0.16, 0.0), (0.32, 0.0), (0.39, 0.009), (0.50, 0.010),
+                     (0.57, 0.0), (0.72, 0.0), (0.79, 0.007), (0.88, 0.007), (0.93, 0.0), (1.0, 0.015))
+    fasteners = []
+    for side, tag in ((1, "l"), (-1, "r")):
+        rows = [[(side * (inner + (outer - inner) * progress), y, z + lift) for progress, lift in floor_profile]
+                for y, inner, outer, z in floor_stations]
+        make_underbody_panel(f"corvette-underbody-floor-{tag}", rows, mats["undertray"], chassis, 0.059)
+        fasteners.extend((((side * 0.146, y, z - 0.003), 0.008), ((side * 0.146, y, z + 0.006), 0.008))
+                        for y, z in ((-0.780, 0.138), (-0.505, 0.137), (-0.208, 0.137),
+                                     (0.089, 0.138), (0.388, 0.138), (0.553, 0.141)))
+    make_underbody_tubes("corvette-underbody-tunnel-fasteners", fasteners, mats["heat_shield"], chassis, segments=6)
+
+    tray("rear-subframe-closeout", (
+        (0.807, 0.660, 0.164, 0.015, 0.0), (0.860, 0.641, 0.158, 0.015, 0.0),
+        (0.963, 0.568, 0.157, 0.022, 0.0), (1.080, 0.368, 0.171, 0.021, 0.0),
+    ), mats["undertray"], 0.030)
+
+    # Match the diffuser's trailing edge to the lower edge of the rear valance.
+    def diffuser_point(progress, x):
+        valance_x = abs(x) / 0.92
+        end_y = rear_wall_y(valance_x, 0.49) - 0.095
+        end_z = 0.242 + 0.074 * (valance_x / 0.935) ** 2.2
+        return (x, 1.602 + (end_y - 1.602) * progress, 0.168 + (end_z - 0.168) * progress ** 1.55)
+
+    ramp = [[diffuser_point(progress, width * t) for t in (-1.0, -0.82, -0.58, -0.32, 0.0, 0.32, 0.58, 0.82, 1.0)]
+            for progress, width in ((0.0, 0.504), (0.22, 0.528), (0.42, 0.607), (0.61, 0.706),
+                                    (0.79, 0.791), (0.92, 0.835), (1.0, 0.935 * 0.92))]
+    make_underbody_panel("corvette-underbody-diffuser-ramp", ramp, mats["undertray"], chassis, 0.025)
+    for index, x in enumerate((-0.28, -0.09, 0.09, 0.28)):
+        fin_rows = []
+        for progress, drop in ((0.18, 0.003), (0.37, 0.032), (0.64, 0.053), (0.88, 0.057), (0.994, 0.030)):
+            _, y, z = diffuser_point(progress, x)
+            fin_rows.append([(x, y, z - drop), (x, y, z + 0.003)])
+        finalize_bmesh_object(
+            f"corvette-diffuser-fin-{index}", build_grid_bmesh(fin_rows),
+            mats["carbon"], chassis, solidify_thickness=0.015,
+            solidify_offset=0.0, bevel_width=0.003, weighted_normal=True,
+        )
+
+    build_underbody_drivetrain(mats, chassis)
+
+
+def build_underbody_drivetrain(mats, chassis):
+    alloy = mats["axle_casting"]
+    # The transverse front drive unit shares the wheel axis. The LT2 and DCT sit behind the cabin.
+    motor_y = -1.285
+    axle_case_z = 0.280
+    make_underbody_tubes("corvette-underbody-electric-drive-unit", [[
+        ((-0.312, motor_y, axle_case_z), 0.078), ((-0.294, motor_y, axle_case_z), 0.103),
+        ((-0.267, motor_y, axle_case_z), 0.116), ((-0.046, motor_y, axle_case_z), 0.116),
+        ((-0.022, motor_y, axle_case_z), 0.102), ((0.015, motor_y, axle_case_z), 0.090),
+        ((0.126, motor_y, axle_case_z), 0.105), ((0.237, motor_y, axle_case_z), 0.096),
+        ((0.265, motor_y, axle_case_z), 0.076),
+    ]], alloy, chassis, segments=20)
+    make_underbody_tubes("corvette-underbody-motor-cooling-ribs", [
+        (((x - 0.004, motor_y, axle_case_z), 0.120), ((x + 0.004, motor_y, axle_case_z), 0.120))
+        for x in (-0.247, -0.214, -0.181, -0.148, -0.115, -0.082)
+    ], alloy, chassis, segments=20)
+    make_box("corvette-underbody-e-drive-inverter", (0.247, 0.139, 0.096), mats["undertray"], chassis,
+             (0.139, -1.418, 0.243), bevel=0.019)
+    make_box("corvette-underbody-front-cradle", (0.906, 0.090, 0.096), mats["undertray"], chassis,
+             (0.0, -1.496, 0.213), bevel=0.018)
+
+    make_box("corvette-underbody-lt2-sump", (0.438, 0.240, 0.153), alloy, chassis,
+             (0, 1.027, 0.248), bevel=0.032, bevel_segs=3)
+    make_underbody_tubes("corvette-underbody-dct-case", [[
+        ((0, 1.074, 0.281), 0.119), ((0, 1.122, 0.290), 0.147),
+        ((0, 1.185, 0.293), 0.147), ((0, 1.241, 0.276), 0.117),
+        ((0, 1.436, 0.276), 0.117), ((0, 1.542, 0.283), 0.102),
+        ((0, 1.648, 0.286), 0.069),
+    ]], alloy, chassis, segments=18)
+    make_underbody_tubes("corvette-underbody-dct-reinforcement", [
+        (((0, y - 0.007, 0.276), 0.125), ((0, y + 0.007, 0.276), 0.125))
+        for y in (1.262, 1.306, 1.351, 1.398)
+    ], alloy, chassis, segments=18)
+    make_box("corvette-underbody-rear-cradle", (1.02, 0.105, 0.054), mats["undertray"], chassis,
+             (0.0, 1.598, 0.203), bevel=0.012)
+
+    arms, axles, boots, exhaust, dampers = [], [], [], [], []
+    for side, tag in ((1, "l"), (-1, "r")):
+        for axle_y, axle_z, outboard, inner, output_x, arm_z in ((-1.290, 0.340, 0.628, 0.350, 0.249, 0.219),
+                                                                 (1.433, 0.362, 0.661, 0.287, 0.091, 0.206)):
+            arms.extend((
+                (((side * inner, axle_y - 0.175, arm_z), 0.026),
+                 ((side * (outboard - 0.124), axle_y - 0.148, arm_z - 0.012), 0.028),
+                 ((side * (outboard - 0.026), axle_y, arm_z + 0.012), 0.027)),
+                (((side * inner, axle_y + 0.146, arm_z + 0.019), 0.026),
+                 ((side * (outboard - 0.107), axle_y + 0.134, arm_z + 0.004), 0.024),
+                 ((side * (outboard - 0.041), axle_y + 0.027, arm_z + 0.017), 0.025)),
+            ))
+            axles.append((((side * output_x, axle_y, axle_z - 0.049), 0.024),
+                          ((side * outboard, axle_y, axle_z - 0.006), 0.024)))
+            boots.append(tuple(((side * (outboard + dx), axle_y, axle_z - 0.006), radius)
+                               for dx, radius in ((-0.054, 0.029), (-0.043, 0.039), (-0.030, 0.031),
+                                                  (-0.018, 0.039), (-0.006, 0.033), (0.011, 0.032))))
+            dampers.append((((side * (outboard - 0.096), axle_y - 0.082, arm_z + 0.009), 0.029),
+                            ((side * (outboard - 0.155), axle_y - 0.102, axle_z + 0.097), 0.036),
+                            ((side * (outboard - 0.194), axle_y - 0.113, axle_z + 0.181), 0.027)))
+
+        shield_rows = [[(side * inner, y, z + 0.019), (side * center, y, z), (side * outer, y, z + 0.026)]
+                       for y, inner, center, outer, z in ((0.969, 0.329, 0.443, 0.524, 0.169),
+                                                         (1.051, 0.340, 0.452, 0.552, 0.164),
+                                                         (1.223, 0.369, 0.478, 0.575, 0.164),
+                                                         (1.417, 0.398, 0.482, 0.567, 0.173),
+                                                         (1.502, 0.435, 0.482, 0.551, 0.185))]
+        make_underbody_panel(f"corvette-underbody-exhaust-shield-{tag}", shield_rows, mats["heat_shield"], chassis, 0.011)
+        exhaust.append((((side * 0.375, 0.888, 0.310), 0.045), ((side * 0.416, 0.967, 0.267), 0.045),
+                        ((side * 0.464, 1.074, 0.224), 0.044), ((side * 0.487, 1.347, 0.224), 0.044),
+                        ((side * 0.491, 1.536, 0.240), 0.045), ((side * 0.498, 1.668, 0.273), 0.046),
+                        ((side * 0.535, 1.821, 0.307), 0.047)))
+        for x in (0.50, 0.655):
+            exhaust.append((((side * 0.535, 1.810, 0.307), 0.036), ((side * (x * 0.75 + 0.134), 1.924, 0.326), 0.033),
+                            ((side * x, rear_wall_y(x, 0.34) - 0.039, 0.335), 0.032)))
+
+    make_underbody_tubes("corvette-underbody-suspension-arms", arms, alloy, chassis, segments=8)
+    make_underbody_tubes("corvette-underbody-halfshafts", axles, mats["satin_trim"], chassis)
+    make_underbody_tubes("corvette-underbody-cv-boots", boots, mats["matte_dark"], chassis)
+    make_underbody_tubes("corvette-underbody-dampers", dampers, mats["satin_trim"], chassis)
+    make_underbody_tubes("corvette-underbody-exhaust", exhaust, mats["heat_shield"], chassis, segments=14)
+
+
 def build_corvette():
     clear_scene()
     mats = create_materials()
@@ -1356,7 +1578,7 @@ def build_corvette():
     bvh_body = BVHTree.FromObject(body_obj, deps_body)
 
     # ==================== 2. UNDERBODY, HEXAGONAL GRILLE & SEALED WHEELWELLS ====================
-    make_box("corvette-underbody", (1.48, 3.20, 0.045), mats["matte_dark"], chassis, (0.0, 0.08, 0.172), bevel=0.01)
+    build_underbody(mats, chassis)
 
     split_grid = []
     for iu in range(9):
@@ -1373,12 +1595,6 @@ def build_corvette():
         yn = front_nose_y(x) + 0.032
         c_grille_grid.append([(x, yn + 0.006, 0.142), (x, yn + 0.016, 0.270), (x, yn, 0.382)])
     make_mirrored_shell("corvette-grille-center", c_grille_grid, mats["grille"], chassis, subsurf=0, solidify=0.018, uv_box_project=True)
-    ut_grid = []
-    for iu in range(11):
-        x = (iu / 10.0) * 0.74
-        yn = front_nose_y(x) + 0.04
-        ut_grid.append([(x, yn, 0.140), (x, -1.55 - 0.18 * (x / 0.74) ** 2, 0.155)])
-    make_mirrored_shell("corvette-front-undertray", ut_grid, mats["matte_dark"], chassis, subsurf=0, solidify=0.020)
     make_box("corvette-grille-eray-bar", (0.70, 0.018, 0.014), mats["carbon"], chassis, (0.0, front_nose_y(0.0) + 0.025, 0.268), bevel=0.003)
 
     for side in (1, -1):
@@ -1455,84 +1671,291 @@ def build_corvette():
     for side in (1, -1):
         build_flush_bvh_headlight(side, master_bvh, mats, chassis)
 
-    # ==================== 4. COCKPIT TUB, WRAP-AROUND DASH, OCTAGONAL WHEEL, SCULPTED SEATS & DOORS ====================
-    make_box("corvette-cabin-floor", (1.48, 1.24, 0.04), mats["matte_dark"], chassis, (0.0, -0.16, 0.19), bevel=0.01)
+    # ==================== 4. COCKPIT TUB, DASH, SEATS & DOORS ====================
+    def append_cabin_loft(mesh, sections, closed=False):
+        rings = [[mesh.verts.new(point) for point in section] for section in sections]
+        if not closed:
+            mesh.faces.new(tuple(reversed(rings[0])))
+            mesh.faces.new(rings[-1])
+        next_rings = rings[1:] + (rings[:1] if closed else [])
+        for first, second in zip(rings, next_rings):
+            for index in range(len(first)):
+                following = (index + 1) % len(first)
+                mesh.faces.new((first[index], first[following], second[following], second[index]))
+
+    def cabin_loft(name, sections, mat, parent=chassis, loc=(0, 0, 0), subsurf=0):
+        mesh = bmesh.new()
+        append_cabin_loft(mesh, sections)
+        return finalize_bmesh_object(name, mesh, mat, parent, loc=loc, subsurf_levels=subsurf)
+
+    def cabin_panel(name, outline, depth, mat, parent, bevel=0.005):
+        mesh = bmesh.new()
+        back = [Vector(point) + Vector(depth) for point in outline]
+        append_cabin_loft(mesh, (outline, back))
+        return finalize_bmesh_object(name, mesh, mat, parent, bevel_width=bevel, weighted_normal=bevel > 0)
+
+    screen_glass = make_pbr_mat("corvette-cockpit-display-glass", (0.008, 0.016, 0.032, 1.0), roughness=0.22, coat=0.38)
+    stitching = make_pbr_mat("corvette-leather-stitching", (0.12, 0.22, 0.34, 1.0), roughness=0.75)
+    seat_insert = make_pbr_mat("corvette-gt2-seat-insert", (0.026, 0.073, 0.17, 1.0), roughness=0.67)
+    belt = make_pbr_mat("corvette-seatbelt-webbing", (0.014, 0.022, 0.033, 1.0), roughness=0.82)
+
+    make_box("corvette-cabin-floor", (1.49, 1.25, 0.054), mats["matte_dark"], chassis,
+             (0.0, -0.169, 0.203), bevel=0.008)
     make_box("corvette-cabin-bulkhead", (1.66, 0.10, 0.64), mats["interior"], chassis, (0.0, 0.44, 0.50), bevel=0.015)
     make_box("corvette-wiper-cowl-tray", (1.36, 0.22, 0.06), mats["interior"], chassis, (0.0, -0.74, 0.705), rot=(-0.06, 0, 0), bevel=0.008)
 
-    # Sculpted curved driver-focused C8 cockpit dash + side A-pillar endcaps + gauge binnacle + taller console!
-    make_box("corvette-dash-body", (1.42, 0.34, 0.22), mats["interior"], chassis, (0.0, -0.52, 0.54), rot=(-0.08, 0, 0), bevel=0.022)
-    make_box("corvette-dash-driver-binnacle", (0.52, 0.26, 0.11), mats["interior"], chassis, (0.39, -0.49, 0.69), rot=(-0.06, 0, 0), bevel=0.024)
-    make_box("corvette-dash-pass-wrap", (0.72, 0.24, 0.06), mats["tension_blue"], chassis, (-0.34, -0.51, 0.65), rot=(-0.08, 0, -0.06), bevel=0.018)
-    make_box("corvette-center-console", (0.26, 1.00, 0.30), mats["interior"], chassis, (0.0, -0.10, 0.40), bevel=0.022)
-    make_box("corvette-console-armrest", (0.22, 0.42, 0.06), mats["tension_blue"], chassis, (0.0, 0.16, 0.56), bevel=0.018)
-    make_box("corvette-button-wall", (0.048, 0.56, 0.12), mats["satin_trim"], chassis, (0.125, -0.18, 0.58), rot=(0, -0.35, -0.14), bevel=0.008)
-    make_box("corvette-digital-dash", (0.38, 0.025, 0.12), mats["dash_glow"], chassis, (0.39, -0.42, 0.69), rot=(0.20, 0, 0), bevel=0.004)
-    make_box("corvette-infotainment", (0.23, 0.026, 0.15), mats["dash_glow"], chassis, (0.08, -0.41, 0.68), rot=(0.18, 0, 0.36), bevel=0.006)
-    make_box("corvette-steer-shroud", (0.11, 0.18, 0.10), mats["interior"], chassis, (0.39, -0.36, 0.70), rot=(-0.34, 0, 0), bevel=0.018)
+    for side, tag in ((1, "l"), (-1, "r")):
+        toe_board = ((side * 0.136, -0.668, 0.221), (side * 0.735, -0.635, 0.221),
+                     (side * 0.724, -0.700, 0.396), (side * 0.661, -0.774, 0.476),
+                     (side * 0.157, -0.784, 0.476))
+        cabin_panel(f"corvette-footwell-toe-board-{tag}", toe_board, (0, -0.011, 0),
+                    mats["matte_dark"], chassis, bevel=0.003)
+
+    # The upper fascia sweeps forward on the passenger side and turns back into the driver's binnacle.
+    dash_sections = (
+        (-0.765, -0.648, -0.448, 0.640, 0.470),
+        (-0.708, -0.702, -0.438, 0.666, 0.442),
+        (-0.545, -0.727, -0.442, 0.690, 0.446),
+        (-0.320, -0.740, -0.465, 0.696, 0.459),
+        (-0.100, -0.742, -0.475, 0.704, 0.432),
+        (0.100, -0.732, -0.421, 0.722, 0.408),
+        (0.365, -0.711, -0.399, 0.736, 0.427),
+        (0.600, -0.683, -0.422, 0.696, 0.453),
+        (0.765, -0.652, -0.459, 0.641, 0.466),
+    )
+    dash_rings = []
+    for x, front, rear, top, bottom in dash_sections:
+        dash_rings.append(((x, front, bottom + 0.030), (x, front - 0.007, top - 0.060),
+                           (x, front + 0.025, top - 0.014), (x, rear - 0.077, top),
+                           (x, rear - 0.013, top - 0.023), (x, rear, top - 0.068),
+                           (x, rear - 0.012, bottom + 0.042), (x, rear - 0.058, bottom)))
+    cabin_loft("corvette-dash-body", dash_rings, mats["interior"], subsurf=1)
+
+    passenger_fascia = []
+    passenger_trim = []
+    for x, _front, rear, top, _bottom in dash_sections[:6]:
+        passenger_fascia.append(((x, rear - 0.024, top - 0.052), (x, rear + 0.004, top - 0.072),
+                                 (x, rear + 0.002, top - 0.130), (x, rear - 0.020, top - 0.143)))
+        passenger_trim.append(((x, rear - 0.004, top - 0.124), (x, rear + 0.005, top - 0.128),
+                               (x, rear + 0.004, top - 0.135), (x, rear - 0.006, top - 0.137)))
+    cabin_loft("corvette-dash-pass-wrap", passenger_fascia, mats["tension_blue"], subsurf=1)
+    cabin_loft("corvette-dash-trim", passenger_trim, mats["satin_trim"], subsurf=1)
+    make_box("corvette-passenger-vent", (0.29, 0.021, 0.035), mats["carbon"], chassis, (-0.405, -0.445, 0.595), rot=(0.03, -0.02, 0.10), bevel=0.012)
+    make_box("corvette-passenger-vent-blade", (0.269, 0.009, 0.004), mats["satin_trim"], chassis, (-0.405, -0.434, 0.594), rot=(0.03, -0.02, 0.10), bevel=0.001)
+    make_box("corvette-driver-vent", (0.095, 0.022, 0.035), mats["carbon"], chassis, (0.646, -0.435, 0.605), rot=(0.0, 0.01, -0.19), bevel=0.010)
+    make_box("corvette-driver-vent-blade", (0.074, 0.009, 0.004), mats["satin_trim"], chassis, (0.648, -0.424, 0.604), rot=(0.0, 0.01, -0.19), bevel=0.001)
+
+    cluster = new_empty("corvette-cluster-mount", chassis, (0.402, -0.394, 0.717))
+    cluster.rotation_euler = (0.25, 0.0, -0.068)
+    cluster_outline = ((-0.228, -0.008, -0.064), (0.198, -0.008, -0.060),
+                       (0.211, -0.016, 0.026), (0.169, -0.037, 0.094),
+                       (-0.143, -0.037, 0.094), (-0.233, -0.014, 0.048))
+    cabin_panel("corvette-dash-driver-binnacle", cluster_outline, (0, -0.122, -0.014), mats["interior"], cluster, bevel=0.018)
+    display_outline = ((-0.185, 0.001, -0.045), (0.172, 0.001, -0.045), (0.174, 0.001, 0.038),
+                       (0.153, 0.001, 0.057), (-0.143, 0.001, 0.057), (-0.187, 0.001, 0.029))
+    cabin_panel("corvette-digital-dash", display_outline, (0, -0.012, 0), screen_glass, cluster, bevel=0.004)
+    gauge_mesh = bmesh.new()
+    gauge_arc = []
+    for index in range(17):
+        angle = math.radians(22 + index * 8.5)
+        x, z = math.cos(angle), math.sin(angle)
+        gauge_arc.append(((0.117 * x, 0.003, -0.027 + 0.065 * z), (0.117 * x, 0.006, -0.027 + 0.065 * z),
+                          (0.109 * x, 0.006, -0.027 + 0.057 * z), (0.109 * x, 0.003, -0.027 + 0.057 * z)))
+    append_cabin_loft(gauge_mesh, gauge_arc)
+    for x in (-0.148, -0.127, 0.125, 0.147):
+        for z in (-0.022, -0.006):
+            gauge_mesh.faces.new([gauge_mesh.verts.new((x + dx, 0.005, z + dz))
+                                  for dx, dz in ((-0.006, -0.002), (-0.006, 0.002), (0.006, 0.002), (0.006, -0.002))])
+    finalize_bmesh_object("corvette-gauge-graphics", gauge_mesh, mats["dash_glow"], cluster, smooth=False)
+
+    infotainment = new_empty("corvette-infotainment-mount", chassis, (0.071, -0.426, 0.735))
+    infotainment.rotation_euler = (0.27, 0.035, -0.29)
+    make_box("corvette-infotainment-frame", (0.251, 0.044, 0.160), mats["carbon"], infotainment, bevel=0.012)
+    make_box("corvette-infotainment", (0.229, 0.009, 0.137), screen_glass, infotainment, (0, 0.024, 0), bevel=0.006)
+    make_box("corvette-infotainment-header", (0.198, 0.002, 0.007), mats["dash_glow"], infotainment, (0, 0.030, 0.047), bevel=0.001)
+    for index in range(4):
+        make_box(f"corvette-infotainment-icon-{index}", (0.015, 0.003, 0.017), mats["dash_glow"], infotainment,
+                 (-0.069 + 0.046 * index, 0.030, 0.001), bevel=0.004)
+
+    # A tapered console shell meets the floating screen. Climate buttons follow the passenger-side spine.
+    console_stations = ((-0.531, 0.163, 0.616), (-0.470, 0.146, 0.606), (-0.384, 0.127, 0.553),
+                        (-0.260, 0.114, 0.468), (-0.105, 0.124, 0.428), (0.058, 0.145, 0.445),
+                        (0.252, 0.143, 0.443), (0.374, 0.123, 0.406), (0.404, 0.107, 0.389))
+    console_rings = [((-width * 0.86, y, 0.228), (-width, y, top - 0.074),
+                      (-width * 0.83, y, top), (-width * 0.57, y, top + 0.010),
+                      (width * 0.57, y, top + 0.004), (width * 0.92, y, top - 0.015),
+                      (width, y, top - 0.053), (width * 0.88, y, 0.225))
+                     for y, width, top in console_stations]
+    cabin_loft("corvette-center-console", console_rings, mats["interior"], subsurf=1)
+    make_box("corvette-console-armrest", (0.190, 0.322, 0.065), mats["tension_blue"], chassis, (0.016, 0.210, 0.469), rot=(-0.035, 0, 0.012), bevel=0.027)
+    make_box("corvette-console-shifter-panel", (0.185, 0.175, 0.028), mats["carbon"], chassis, (0.025, -0.252, 0.489), rot=(-0.43, 0.0, -0.05), bevel=0.013)
+    make_box("corvette-console-shifter-rocker", (0.040, 0.073, 0.022), mats["satin_trim"], chassis, (0.040, -0.276, 0.524), rot=(-0.43, 0.0, -0.05), bevel=0.006)
+    make_box("corvette-console-mode-control", (0.038, 0.043, 0.028), mats["interior"], chassis, (0.040, -0.193, 0.489), rot=(-0.43, 0.0, -0.05), bevel=0.012)
+    make_box("corvette-console-storage-cover", (0.156, 0.116, 0.026), mats["carbon"], chassis, (0.015, -0.055, 0.445), bevel=0.013)
+    make_box("corvette-console-storage-pull", (0.055, 0.009, 0.006), mats["satin_trim"], chassis, (0.015, 0.000, 0.459), bevel=0.002)
+
+    climate_profile = ((-0.435, -0.090, 0.694), (-0.390, -0.102, 0.679), (-0.303, -0.122, 0.635),
+                       (-0.193, -0.137, 0.589), (-0.064, -0.144, 0.549), (0.062, -0.148, 0.525),
+                       (0.199, -0.145, 0.506), (0.300, -0.131, 0.482), (0.331, -0.118, 0.458))
+    spine = []
+    spine_trim = []
+    for y, x, z in climate_profile:
+        spine.append(((x - 0.028, y, z - 0.097), (x - 0.026, y, z - 0.011), (x - 0.013, y, z),
+                      (x + 0.026, y, z + 0.004), (x + 0.038, y, z - 0.010), (x + 0.036, y, z - 0.101)))
+        spine_trim.append(((x - 0.029, y, z - 0.022), (x - 0.028, y, z - 0.011),
+                           (x - 0.020, y, z - 0.010), (x - 0.021, y, z - 0.023)))
+    cabin_loft("corvette-button-wall", spine, mats["tension_blue"], subsurf=1)
+    cabin_loft("corvette-climate-trim", spine_trim, mats["satin_trim"], subsurf=1)
+    climate_controls = bmesh.new()
+    for (y0, x0, z0), (y1, x1, z1) in zip(climate_profile[1:-2], climate_profile[2:-1]):
+        for factor in (0.21, 0.50, 0.79):
+            y = y0 + (y1 - y0) * factor
+            x = x0 + (x1 - x0) * factor + 0.010
+            z = z0 + (z1 - z0) * factor
+            radius = 0.009
+            slope = (z1 - z0) / (y1 - y0)
+            button = [(x + dx, y + dy, z + dy * slope) for dx, dy in
+                      ((-0.014, -radius), (0.014, -radius), (0.014, radius), (-0.014, radius))]
+            cap = [(bx * 0.80 + x * 0.20, by * 0.75 + y * 0.25, bz + 0.007) for bx, by, bz in button]
+            append_cabin_loft(climate_controls, (button, cap))
+    finalize_bmesh_object("corvette-climate-rockers", climate_controls, mats["satin_trim"], chassis, smooth=False)
+
+    make_box("corvette-steer-shroud", (0.098, 0.16, 0.086), mats["interior"], chassis, (0.39, -0.335, 0.700), rot=(-0.34, 0, 0), bevel=0.019)
     for px_p, pw_p, name_p in ((0.44, 0.045, "gas"), (0.34, 0.075, "brake"), (0.54, 0.050, "dead")):
         make_box(f"corvette-pedal-{name_p}", (pw_p, 0.018, 0.095), mats["engine_alloy"], chassis, (px_p, -0.66, 0.30), rot=(0.45, 0, 0), bevel=0.004)
 
-    # Raised, larger genuine octagonal flat-bottom C8 steering wheel angled toward driver
+    # The C8 rim has flat upper and lower edges, broad side grips and a split lower spoke.
     steer_col = new_empty("corvette-steering-wheel", chassis, (0.39, -0.25, 0.72))
     steer_col.rotation_euler = (-0.35, 0, 0)
-    make_box("corvette-steer-hub", (0.11, 0.045, 0.078), mats["interior"], steer_col, (0, 0, 0), bevel=0.016)
-    make_box("corvette-steer-spokes", (0.29, 0.022, 0.032), mats["satin_trim"], steer_col, (0, 0.01, -0.01), bevel=0.005)
-    for sp_s in (1, -1):
-        make_box(f"corvette-steer-paddle-{sp_s}", (0.032, 0.012, 0.090), mats["engine_alloy"], steer_col, (sp_s * 0.096, -0.025, 0.02), bevel=0.004)
-    bm_st = bmesh.new()
-    n_st = 16
-    r_major_x, r_major_z, r_minor = 0.162, 0.145, 0.018
+    rim_path = ((0.000, 0.124), (0.080, 0.124), (0.107, 0.123), (0.132, 0.107), (0.152, 0.071),
+                (0.163, 0.026), (0.164, -0.029), (0.151, -0.078), (0.128, -0.112), (0.096, -0.127),
+                (0.063, -0.129), (0.000, -0.129), (-0.063, -0.129), (-0.096, -0.127), (-0.128, -0.112),
+                (-0.151, -0.078), (-0.164, -0.029), (-0.163, 0.026), (-0.152, 0.071), (-0.132, 0.107),
+                (-0.107, 0.123), (-0.080, 0.124))
+    rim_mesh = bmesh.new()
     st_rings = []
-    for i in range(n_st):
-        a = (i / n_st) * math.tau
-        ca, sa = math.cos(a), math.sin(a)
-        cx_st = math.copysign(abs(ca) ** 0.85, ca) * r_major_x
-        cz_st = math.copysign(abs(sa) ** 0.85, sa) * r_major_z
+    for index, (x, z) in enumerate(rim_path):
+        before = Vector(rim_path[index - 1])
+        after = Vector(rim_path[(index + 1) % len(rim_path)])
+        tangent = (after - before).normalized()
+        side_grip = smoothstep(abs(x), 0.11, 0.165)
+        radial = 0.015 + 0.006 * side_grip
+        depth = 0.017 + 0.006 * side_grip
         ring = []
-        for j in range(8):
-            b = (j / 8) * math.tau
-            rx = math.cos(b) * r_minor
-            ry = math.sin(b) * r_minor
-            ring.append(bm_st.verts.new((cx_st + ca * rx, ry, cz_st + sa * rx)))
+        for sample in range(10):
+            angle = sample * math.tau / 10
+            width = math.cos(angle) * radial
+            ring.append((x - tangent.y * width, math.sin(angle) * depth, z + tangent.x * width))
         st_rings.append(ring)
-    for i in range(n_st):
-        r0, r1 = st_rings[i], st_rings[(i + 1) % n_st]
-        for j in range(8):
-            j2 = (j + 1) % 8
-            bm_st.faces.new((r0[j], r1[j], r1[j2], r0[j2]))
-    finalize_bmesh_object("corvette-steer-rim", bm_st, mats["interior"], parent=steer_col, smooth=True)
-    make_box("corvette-steer-stripe", (0.026, 0.038, 0.038), mats["tension_blue"], steer_col, (0, 0, r_major_z), bevel=0.003)
+    append_cabin_loft(rim_mesh, st_rings, closed=True)
+    finalize_bmesh_object("corvette-steer-rim", rim_mesh, mats["interior"], steer_col, subsurf_levels=1)
 
-    # Sculpted hour-glass GT2 sport bucket seats + inboard sills & rear quarter jamb walls!
+    hub = ((-0.059, 0.039, 0.027), (-0.048, 0.039, 0.046), (0.048, 0.039, 0.046), (0.059, 0.039, 0.027),
+           (0.044, 0.039, -0.030), (0.022, 0.039, -0.045), (-0.022, 0.039, -0.045), (-0.044, 0.039, -0.030))
+    cabin_panel("corvette-steer-hub", hub, (0, -0.055, 0), mats["interior"], steer_col, bevel=0.012)
+    for side in (-1, 1):
+        wing = ((side * 0.044, 0.026, 0.029), (side * 0.148, 0.009, 0.047),
+                (side * 0.151, 0.009, 0.010), (side * 0.060, 0.023, -0.016))
+        cabin_panel(f"corvette-steer-wing-{side}", wing, (0, -0.027, 0), mats["satin_trim"], steer_col, bevel=0.006)
+        drop = ((side * 0.020, 0.020, -0.029), (side * 0.035, 0.020, -0.036),
+                (side * 0.066, 0.002, -0.124), (side * 0.048, 0.002, -0.129))
+        cabin_panel(f"corvette-steer-lower-spoke-{side}", drop, (0, -0.019, 0), mats["satin_trim"], steer_col, bevel=0.004)
+        make_box(f"corvette-steer-switches-{side}", (0.050, 0.011, 0.027), mats["carbon"], steer_col,
+                 (side * 0.098, 0.024, 0.018), rot=(0, side * -0.17, side * -0.14), bevel=0.006)
+        make_box(f"corvette-steer-paddle-{side}", (0.023, 0.015, 0.066), mats["engine_alloy"], steer_col,
+                 (side * 0.116, -0.035, 0.022), rot=(0.10, side * 0.23, 0), bevel=0.004)
+        badge = ((side * 0.002, 0.041, 0.006), (side * 0.028, 0.041, 0.018),
+                 (side * 0.022, 0.041, 0.002), (side * 0.005, 0.041, -0.007))
+        cabin_panel(f"corvette-steer-emblem-{side}", badge, (0, -0.003, 0),
+                    mats["emblem_red" if side > 0 else "emblem_silver"], steer_col, bevel=0.0008)
+
+    # GT2 shoulder and thigh bolsters are continuous shapes with recessed center pads.
+    seat_back_stations = ((0.302, 0.168, 0.132, 0.070, 0.267), (0.334, 0.192, 0.133, 0.071, 0.278),
+                          (0.406, 0.189, 0.141, 0.070, 0.290), (0.498, 0.177, 0.163, 0.064, 0.321),
+                          (0.614, 0.174, 0.195, 0.066, 0.353), (0.716, 0.190, 0.219, 0.072, 0.371),
+                          (0.770, 0.187, 0.238, 0.055, 0.385), (0.808, 0.141, 0.263, 0.024, 0.399),
+                          (0.851, 0.112, 0.284, 0.012, 0.409), (0.914, 0.102, 0.300, 0.015, 0.407),
+                          (0.946, 0.084, 0.324, 0.008, 0.388), (0.952, 0.056, 0.339, 0.002, 0.378))
+    seat_base_stations = ((-0.244, 0.130, 0.332, 0.018), (-0.226, 0.167, 0.348, 0.034),
+                          (-0.178, 0.184, 0.341, 0.046), (-0.071, 0.193, 0.319, 0.053),
+                          (0.052, 0.187, 0.305, 0.061), (0.151, 0.174, 0.309, 0.054),
+                          (0.221, 0.175, 0.327, 0.013), (0.237, 0.161, 0.325, 0.001))
+    back_rings = []
+    for z, width, front, bolster, rear in seat_back_stations:
+        back_rings.append(((-0.88 * width, rear - 0.026, z), (-width, front + 0.028, z),
+                           (-0.81 * width, front - bolster, z), (-0.61 * width, front - bolster * 0.8, z),
+                           (-0.44 * width, front - 0.004, z), (0.0, front, z),
+                           (0.44 * width, front - 0.004, z), (0.61 * width, front - bolster * 0.8, z),
+                           (0.81 * width, front - bolster, z), (width, front + 0.028, z),
+                           (0.88 * width, rear - 0.026, z), (0.66 * width, rear, z),
+                           (0.0, rear + 0.009, z), (-0.66 * width, rear, z)))
+    base_rings = [((-0.84 * width, y, 0.234), (-width, y, top - 0.030), (-0.91 * width, y, top + bolster * 0.84),
+                   (-0.72 * width, y, top + bolster), (-0.53 * width, y, top + 0.003), (0.0, y, top - 0.010),
+                   (0.53 * width, y, top + 0.003), (0.72 * width, y, top + bolster), (0.91 * width, y, top + bolster * 0.84),
+                   (width, y, top - 0.030), (0.84 * width, y, 0.234)) for y, width, top, bolster in seat_base_stations]
+
+    # The cushions share the foam's depth and taper to the seams at the seat's shoulder and nose.
+    back_insert_rings = []
+    for index, (z, width, front, _bolster, _rear) in enumerate(seat_back_stations[1:8]):
+        edge = width * (0.40, 0.45, 0.45, 0.47, 0.45, 0.40, 0.31)[index]
+        back_insert_rings.append(((-edge, front - 0.017, z), (-edge * 0.73, front - 0.026, z),
+                                  (0, front - 0.029, z), (edge * 0.73, front - 0.026, z),
+                                  (edge, front - 0.017, z), (edge, front + 0.017, z), (-edge, front + 0.017, z)))
+    base_insert_rings = []
+    for y, width, top, _bolster in seat_base_stations[1:-1]:
+        edge = width * 0.53
+        base_insert_rings.append(((-edge, y, top - 0.012), (-edge, y, top + 0.007), (-edge * 0.75, y, top + 0.020),
+                                  (0, y, top + 0.017), (edge * 0.75, y, top + 0.020),
+                                  (edge, y, top + 0.007), (edge, y, top - 0.012)))
+
     for side in (1, -1):
         tag = "l" if side > 0 else "r"
-        sx = side * 0.35
-        # Sculpted bucket backrest tapering smoothly toward shoulders (Subsurf=1)
-        bm_sb = bmesh.new()
-        sb_rings = [
-            ((-0.195, -0.04, 0.00), (0.195, -0.04, 0.00), (0.175, 0.07, 0.00), (-0.175, 0.07, 0.00)),
-            ((-0.175, -0.05, 0.22), (0.175, -0.05, 0.22), (0.155, 0.06, 0.22), (-0.155, 0.06, 0.22)),
-            ((-0.185, -0.04, 0.42), (0.185, -0.04, 0.42), (0.155, 0.06, 0.42), (-0.155, 0.06, 0.42)),
-            ((-0.135, -0.03, 0.56), (0.135, -0.03, 0.56), (0.115, 0.05, 0.56), (-0.115, 0.05, 0.56)),
-        ]
-        vr_sb = [[bm_sb.verts.new(p) for p in r] for r in sb_rings]
-        for k in range(len(vr_sb) - 1):
-            r0, r1 = vr_sb[k], vr_sb[k + 1]
-            for j in range(4):
-                j2 = (j + 1) % 4
-                bm_sb.faces.new((r0[j], r0[j2], r1[j2], r1[j]))
-        bm_sb.faces.new(reversed(vr_sb[0]))
-        bm_sb.faces.new(vr_sb[-1])
-        finalize_bmesh_object(f"corvette-seat-back-{tag}", bm_sb, mats["tension_blue"], chassis, loc=(sx, 0.21, 0.30), rot=(-0.27, 0, 0), subsurf_levels=1, bevel_width=0.016)
-        make_box(f"corvette-seat-base-{tag}", (0.39, 0.45, 0.10), mats["tension_blue"], chassis, (sx, -0.02, 0.27), rot=(0.12, 0, 0), bevel=0.038)
-        make_box(f"corvette-seat-cushion-{tag}", (0.22, 0.38, 0.055), mats["interior"], chassis, (sx, -0.01, 0.31), rot=(0.12, 0, 0), bevel=0.020)
-        make_box(f"corvette-seat-insert-{tag}", (0.18, 0.08, 0.36), mats["interior"], chassis, (sx, 0.22, 0.54), rot=(-0.27, 0, 0), bevel=0.018)
-        make_box(f"corvette-seat-headrest-{tag}", (0.16, 0.075, 0.14), mats["tension_blue"], chassis, (sx, 0.34, 0.85), rot=(-0.22, 0, 0), bevel=0.032)
-        make_box(f"corvette-seat-harness-trim-{tag}", (0.11, 0.082, 0.055), mats["carbon"], chassis, (sx, 0.31, 0.77), rot=(-0.22, 0, 0), bevel=0.010)
-        make_box(f"corvette-sill-step-{tag}", (0.09, 1.04, 0.040), mats["carbon"], chassis, (side * 0.74, -0.20, 0.195), bevel=0.010)
-        make_box(f"corvette-dash-endcap-{tag}", (0.14, 0.24, 0.34), mats["interior"], chassis, (side * 0.71, -0.58, 0.50), bevel=0.016)
-        make_box(f"corvette-b-pillar-jamb-{tag}", (0.16, 0.18, 0.58), mats["interior"], chassis, (side * 0.74, 0.35, 0.48), bevel=0.014)
+        sx = side * 0.366
+        seat_origin = (sx, 0, 0)
+        cabin_loft(f"corvette-seat-back-{tag}", back_rings, mats["tension_blue"], loc=seat_origin, subsurf=1)
+        cabin_loft(f"corvette-seat-base-{tag}", base_rings, mats["tension_blue"], loc=seat_origin, subsurf=1)
+        cabin_loft(f"corvette-seat-cushion-{tag}", base_insert_rings, seat_insert, loc=seat_origin, subsurf=1)
+        cabin_loft(f"corvette-seat-insert-{tag}", back_insert_rings, seat_insert, loc=seat_origin, subsurf=1)
+        make_box(f"corvette-seat-headrest-{tag}", (0.142, 0.026, 0.064), mats["tension_blue"], chassis,
+                 (sx, 0.289, 0.881), rot=(-0.23, 0, 0), bevel=0.013)
+        make_box(f"corvette-seat-harness-trim-{tag}", (0.136, 0.023, 0.038), mats["carbon"], chassis,
+                 (sx, 0.244, 0.795), rot=(-0.27, 0, 0), bevel=0.010)
+        make_box(f"corvette-seat-harness-inset-{tag}", (0.090, 0.005, 0.015), mats["matte_dark"], chassis,
+                 (sx, 0.231, 0.795), rot=(-0.27, 0, 0), bevel=0.002)
+        make_box(f"corvette-seat-rail-{tag}", (0.23, 0.382, 0.035), mats["carbon"], chassis, (sx, 0.014, 0.226), bevel=0.011)
+
+        seat_stitching = bmesh.new()
+        for direction in (-1, 1):
+            for first, second in zip(seat_back_stations[2:7], seat_back_stations[3:8]):
+                for step in (0.13, 0.37, 0.61, 0.85):
+                    z, width, front, bolster, _rear = (a + (b - a) * step for a, b in zip(first, second))
+                    x = sx + direction * width * 0.733
+                    y = front - bolster * 0.86 - 0.003
+                    thread = ((x - 0.0018, y, z - 0.004), (x + 0.0018, y, z - 0.004),
+                              (x + 0.0018, y + 0.002, z + 0.004), (x - 0.0018, y + 0.002, z + 0.004))
+                    seat_stitching.faces.new([seat_stitching.verts.new(point) for point in thread])
+        finalize_bmesh_object(f"corvette-seat-stitching-{tag}", seat_stitching, stitching, chassis, smooth=False)
+
+        belt_outline = ((side * 0.691, 0.410, 0.796), (side * 0.720, 0.410, 0.784),
+                        (side * 0.608, 0.076, 0.308), (side * 0.581, 0.076, 0.318))
+        cabin_panel(f"corvette-seatbelt-{tag}", belt_outline, (0, 0.002, 0.001), belt, chassis, bevel=0.0)
+        make_box(f"corvette-seatbelt-latch-{tag}", (0.027, 0.048, 0.074), mats["carbon"], chassis,
+                 (side * 0.176, 0.101, 0.341), rot=(-0.35, side * -0.18, 0), bevel=0.006)
+        make_box(f"corvette-seatbelt-release-{tag}", (0.018, 0.024, 0.006), mats["emblem_red"], chassis,
+                 (side * 0.175, 0.114, 0.376), rot=(-0.35, side * -0.18, 0), bevel=0.002)
+        sill_rings = []
+        for y, inner, outer in ((-0.665, 0.690, 0.866), (-0.610, 0.687, 0.879), (-0.38, 0.702, 0.902),
+                               (-0.10, 0.708, 0.914), (0.130, 0.708, 0.910), (0.300, 0.704, 0.896), (0.348, 0.690, 0.863)):
+            # The inner trim meets the carpet while the outer lip passes below the door sweep.
+            sill_rings.append(((side * inner, y, 0.174), (side * (outer - 0.005), y, 0.160),
+                               (side * outer, y, 0.174), (side * 0.850, y, 0.183),
+                               (side * 0.826, y, 0.222), (side * (inner + 0.013), y, 0.227),
+                               (side * inner, y, 0.218)))
+        cabin_loft(f"corvette-sill-step-{tag}", sill_rings, mats["interior"], subsurf=1)
+        make_box(f"corvette-sill-kickplate-{tag}", (0.039, 0.44, 0.006), mats["satin_trim"], chassis,
+                 (side * 0.775, -0.15, 0.225), bevel=0.003)
+        make_box(f"corvette-b-pillar-jamb-{tag}", (0.132, 0.153, 0.515), mats["interior"], chassis,
+                 (side * 0.742, 0.369, 0.483), rot=(0.13, side * -0.08, 0), bevel=0.018)
 
     # Unified C8 Windshield + slim A-Pillars + Header locking flush to Roof!
     def eval_ws(u: float, v: float):
@@ -1582,18 +2005,19 @@ def build_corvette():
             xb = abs(hit_d.x) if hit_d is not None else 0.86
             return side * (xb - inset) - px_d
 
+        def door_point(y, z, inset):
+            return (door_in_x(y, z, inset), y - py_d, z - pz_d)
+
         dc_grid = []
-        for iy in range(6):
-            yw = -0.60 + (iy / 5.0) * 0.84
-            yl = yw - py_d
-            row_dc = []
-            for iz in range(5):
-                zw = 0.24 + (iz / 4.0) * 0.48
-                row_dc.append((door_in_x(yw, zw, 0.032), yl, zw - pz_d))
-            dc_grid.append(row_dc)
+        for y in (-0.600, -0.563, -0.47, -0.35, -0.20, -0.05, 0.10, 0.20, 0.240):
+            dc_grid.append([door_point(y, z, depth)
+                            for z, depth in ((0.237, 0.025), (0.262, 0.037), (0.337, 0.047),
+                                             (0.419, 0.044), (0.506, 0.048), (0.608, 0.043),
+                                             (0.694, 0.034), (0.727, 0.035))])
         if side < 0:
             dc_grid = [list(reversed(r)) for r in dc_grid]
-        finalize_bmesh_object(f"corvette-door-card-{tag}", build_grid_bmesh(dc_grid), mats["interior"], parent=piv, subsurf_levels=0, solidify_thickness=0.014, solidify_offset=-1.0 if side > 0 else 1.0, bevel_width=0.005)
+        finalize_bmesh_object(f"corvette-door-card-{tag}", build_grid_bmesh(dc_grid), mats["interior"],
+                              parent=piv, subsurf_levels=1, solidify_thickness=0.013, solidify_offset=-1.0)
 
         # Closed perimeter inner door jamb strips spanning skin-to-card gap cleanly when open (inset from closed shutline!)
         rim_top = []
@@ -1617,30 +2041,64 @@ def build_corvette():
             rim_aft = [list(reversed(r)) for r in rim_aft]
         finalize_bmesh_object(f"corvette-door-aftcap-{tag}", build_grid_bmesh(rim_aft), mats["interior"], parent=piv, subsurf_levels=0, solidify_thickness=0.012)
 
-        arm_grid = []
-        for iy in range(5):
-            yw = -0.56 + (iy / 4.0) * 0.74
-            yl = yw - py_d
-            xa = door_in_x(yw, 0.50, 0.040)
-            arm_grid.append([(xa, yl, 0.00), (xa - side * 0.032, yl, 0.03), (xa - side * 0.032, yl, 0.075), (xa, yl, 0.08)])
-        if side < 0:
-            arm_grid = [list(reversed(r)) for r in arm_grid]
-        finalize_bmesh_object(f"corvette-door-armrest-{tag}", build_grid_bmesh(arm_grid), mats["tension_blue"], parent=piv, subsurf_levels=0, solidify_thickness=0.012, bevel_width=0.005)
+        arm_rings = []
+        for y, z, width in ((-0.554, 0.534, 0.014), (-0.497, 0.533, 0.038), (-0.410, 0.518, 0.057),
+                            (-0.275, 0.492, 0.057), (-0.108, 0.479, 0.047), (0.067, 0.483, 0.037),
+                            (0.185, 0.491, 0.014), (0.210, 0.495, 0.005)):
+            x, yl, zl = door_point(y, z, 0.043)
+            arm_rings.append(((x, yl, zl - 0.041), (x, yl, zl + 0.029), (x - side * width * 0.73, yl, zl + 0.030),
+                              (x - side * width, yl, zl + 0.011), (x - side * width * 0.91, yl, zl - 0.013),
+                              (x - side * width * 0.53, yl, zl - 0.032)))
+        cabin_loft(f"corvette-door-armrest-{tag}", arm_rings, mats["tension_blue"], piv, subsurf=1)
 
-        bol_grid = []
-        for iy in range(5):
-            yw = -0.58 + (iy / 4.0) * 0.78
-            yl = yw - py_d
-            xb = door_in_x(yw, 0.66, 0.034)
-            bol_grid.append([(xb, yl, 0.16), (xb - side * 0.020, yl, 0.21)])
-        if side < 0:
-            bol_grid = [list(reversed(r)) for r in bol_grid]
-        finalize_bmesh_object(f"corvette-door-bolster-{tag}", build_grid_bmesh(bol_grid), mats["tension_blue"], parent=piv, subsurf_levels=0, solidify_thickness=0.012, bevel_width=0.004)
+        bolster = []
+        accent = []
+        for y, z, height in ((-0.586, 0.653, 0.015), (-0.54, 0.662, 0.056), (-0.432, 0.667, 0.069),
+                             (-0.274, 0.658, 0.073), (-0.089, 0.644, 0.080), (0.085, 0.639, 0.088),
+                             (0.199, 0.641, 0.056), (0.230, 0.644, 0.023)):
+            x, yl, zl = door_point(y, z, 0.035)
+            bolster.append(((x, yl, zl - height * 0.59), (x, yl, zl + height * 0.50),
+                            (x - side * 0.015, yl, zl + height * 0.41), (x - side * 0.029, yl, zl + height * 0.12),
+                            (x - side * 0.030, yl, zl - height * 0.30), (x - side * 0.014, yl, zl - height * 0.56)))
+            seam = zl - height * 0.44
+            accent.append(((x - side * 0.025, yl, seam - 0.004), (x - side * 0.022, yl, seam + 0.005),
+                           (x - side * 0.014, yl, seam + 0.004), (x - side * 0.015, yl, seam - 0.005)))
+        cabin_loft(f"corvette-door-bolster-{tag}", bolster, mats["tension_blue"], piv, subsurf=1)
+        cabin_loft(f"corvette-door-accent-{tag}", accent, mats["satin_trim"], piv, subsurf=1)
 
-        x_spk = door_in_x(-0.42, 0.36, 0.042)
-        make_box(f"corvette-door-speaker-{tag}", (0.014, 0.15, 0.12), mats["satin_trim"], piv, (x_spk, 0.22, -0.11), bevel=0.006)
-        x_hdl = door_in_x(-0.36, 0.60, 0.044)
-        make_box(f"corvette-door-handle-{tag}", (0.016, 0.11, 0.024), mats["engine_alloy"], piv, (x_hdl, 0.28, 0.12), bevel=0.004)
+        handle_pocket = [door_point(y, z, 0.050) for y, z in ((-0.548, 0.565), (-0.491, 0.551),
+                         (-0.408, 0.556), (-0.402, 0.602), (-0.482, 0.623), (-0.550, 0.614))]
+        cabin_panel(f"corvette-door-handle-pocket-{tag}", handle_pocket, (side * 0.008, 0, 0), mats["carbon"], piv, bevel=0.003)
+        handle = [door_point(y, z, 0.061) for y, z in ((-0.521, 0.584), (-0.448, 0.574),
+                  (-0.424, 0.583), (-0.446, 0.593), (-0.511, 0.601))]
+        cabin_panel(f"corvette-door-handle-{tag}", handle, (side * 0.012, 0, 0), mats["satin_trim"], piv, bevel=0.004)
+        make_box(f"corvette-door-window-controls-{tag}", (0.043, 0.095, 0.012), mats["carbon"], piv,
+                 door_point(-0.429, 0.543, 0.074), rot=(-0.16, 0, side * 0.11), bevel=0.005)
+        for index in range(3 if side > 0 else 1):
+            make_box(f"corvette-door-window-switch-{tag}-{index}", (0.017, 0.012, 0.005), mats["satin_trim"], piv,
+                     door_point(-0.451 + index * 0.018, 0.553 - index * 0.003, 0.073), rot=(-0.16, 0, side * 0.11), bevel=0.001)
+
+        speaker_y, speaker_z = -0.451, 0.368
+        speaker_bezel = []
+        speaker_grille = []
+        for index in range(24):
+            angle = index * math.tau / 24
+            y_offset, z_offset = math.cos(angle), math.sin(angle)
+            speaker_bezel.append(door_point(speaker_y + 0.088 * y_offset + 0.011 * z_offset, speaker_z + 0.079 * z_offset, 0.058))
+            speaker_grille.append(door_point(speaker_y + 0.075 * y_offset + 0.009 * z_offset, speaker_z + 0.067 * z_offset, 0.061))
+        cabin_panel(f"corvette-door-speaker-bezel-{tag}", speaker_bezel, (side * 0.020, 0, 0), mats["satin_trim"], piv, bevel=0.004)
+        speaker_mesh = bmesh.new()
+        append_cabin_loft(speaker_mesh, (speaker_grille, [(x + side * 0.007, y, z) for x, y, z in speaker_grille]))
+        finalize_bmesh_object(f"corvette-door-speaker-{tag}", speaker_mesh, mats["grille"], piv,
+                              bevel_width=0.002, weighted_normal=True, uv_box_project=True)
+
+        pocket_rings = []
+        for y, z, width in ((-0.328, 0.325, 0.008), (-0.276, 0.317, 0.022), (-0.161, 0.306, 0.024),
+                            (0.023, 0.301, 0.025), (0.168, 0.309, 0.020), (0.201, 0.317, 0.006)):
+            x, yl, zl = door_point(y, z, 0.040)
+            pocket_rings.append(((x, yl, zl - 0.033), (x, yl, zl + 0.013), (x - side * width, yl, zl + 0.007),
+                                 (x - side * width * 0.75, yl, zl - 0.026)))
+        cabin_loft(f"corvette-door-storage-pocket-{tag}", pocket_rings, mats["carbon"], piv, subsurf=1)
         make_box(f"corvette-mirror-stalk-{tag}", (0.152, 0.061, 0.066), mats["carbon"], piv, (side * 0.041, 0.085, 0.257), rot=(0, side * -0.22, side * -0.25), bevel=0.012)
 
         mirror_origin = (side * 0.127, 0.104, 0.303)
@@ -1817,6 +2275,12 @@ def build_corvette():
             (side * 0.014, rim_r * 0.56 if is_front else -rim_r * 0.56, 0.02),
             bevel=0.014,
         )
+        make_underbody_tubes(f"{name_prefix}-hub-carrier", [
+            (((-side * 0.188, 0.0, -0.006), 0.031), ((-side * 0.153, 0.0, 0.0), 0.054),
+             ((-side * 0.096, 0.0, 0.0), 0.072), ((-side * 0.010, 0.0, 0.0), 0.061)),
+            (((-side * 0.173, 0.005, -0.114), 0.025), ((-side * 0.103, 0.0, -0.045), 0.034),
+             ((-side * 0.102, 0.013, 0.047), 0.035), ((-side * 0.164, 0.039, 0.131), 0.024)),
+        ], mats["axle_casting"], steer_obj)
         spin_obj = new_empty(f"{name_prefix}-spin", steer_obj)
 
         bm_t = bmesh.new()

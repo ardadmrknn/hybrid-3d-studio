@@ -17,7 +17,7 @@ import {
 import { ROOF_TRAVEL_SECONDS } from './corvette/hardtop.ts';
 import type { QuadrixFilterId } from './quadrix/materials.ts';
 import type { TetrisSnapshot } from './quadrix/tetrisEngine.ts';
-import { createStudioScene, type CameraPreset, type FootContactAnchor, type LightingPreset } from './robot/sceneSetup.ts';
+import { cameraPresetOffset, createStudioScene, type CameraPreset, type FootContactAnchor, type LightingPreset } from './robot/sceneSetup.ts';
 import type {
   AnimationClipId,
   CharacterEntry,
@@ -45,9 +45,11 @@ const initialQuadrixPiece: QuadrixFilterId = validQuadrixFilters.includes(rawPie
 const initialPoseParam: PosePreset = params.get('pose') === 'side-neutral' ? 'side-neutral' : 'a-pose';
 const rawViewParam = params.get('view');
 const validCameraPresets: readonly CameraPreset[] = ['hero', 'front', 'back', 'left', 'right'];
-const initialViewParam = validCameraPresets.includes(rawViewParam as CameraPreset)
-  ? (rawViewParam as CameraPreset)
-  : 'hero';
+function resolveCameraPreset(view: string | null, id: CharacterId): CameraPreset {
+  if (view === 'underbody') return id === 'corvette' ? view : 'hero';
+  return validCameraPresets.includes(view as CameraPreset) ? view as CameraPreset : 'hero';
+}
+const initialViewParam = resolveCameraPreset(rawViewParam, initialCharParam);
 
 const canvas = document.getElementById('viewport') as HTMLCanvasElement;
 const studio = createStudioScene(canvas);
@@ -434,22 +436,15 @@ function getCameraBounds() {
 }
 
 function getCameraFramingOpts(view = activeView) {
-  const { targetY, dist, heroPos } = activeChar.cameraFraming;
+  const { targetY } = activeChar.cameraFraming;
   const viewport = getCameraViewport();
   const { width, height } = viewport;
   const portraitScale = camera.aspect < 0.92
     ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1, 1.85)
     : 1;
   const baseline = activeChar.id === 'corvette' ? Math.max(1.23, height * 1.38 / width) : 1;
-  const direction = new THREE.Vector3();
-  switch (view) {
-    case 'front': direction.z = 1; break;
-    case 'back': direction.z = -1; break;
-    case 'left': direction.x = 1; break;
-    case 'right': direction.x = -1; break;
-    case 'hero': direction.set(heroPos[0], heroPos[1] - targetY, heroPos[2]); break;
-  }
-  const baseDistance = view === 'hero' ? direction.length() : dist;
+  const direction = cameraPresetOffset(view, activeChar.cameraFraming);
+  const baseDistance = direction.length();
   const bounds = evalMode ? undefined : getCameraBounds();
   if (!bounds) {
     const distanceScale = baseline * portraitScale;
@@ -490,6 +485,7 @@ function updateCameraProjection() {
 
 function applyStudioCameraPreset(view = activeView) {
   updateCameraProjection();
+  studio.setUnderbodyLighting(view === 'underbody');
   const framing = getCameraFramingOpts(view);
   controls.maxDistance = Math.max(defaultCameraMaxDistance, Math.min(camera.far - 5, framing.distance * 1.2));
   studio.applyCameraPreset(view, controls, activeChar.cameraFraming, framing);
@@ -584,6 +580,7 @@ document.querySelectorAll<HTMLButtonElement>('.ref-jump').forEach((btn) => {
 });
 
 const camButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-cam]'));
+const underbodyCameraButton = document.querySelector<HTMLButtonElement>('[data-cam="underbody"]')!;
 const cinematicToggleBtn = document.getElementById('cinematic-toggle') as HTMLButtonElement;
 const setActiveCamButton = (cam: string) => {
   camButtons.forEach((b) => b.classList.toggle('active', b.dataset.cam === cam));
@@ -656,6 +653,7 @@ function startCinematic() {
     ));
   }
   cinematicHeight = cinematicTargetY + initialHeight * (cinematicRadius / initialRadius);
+  studio.setUnderbodyLighting(false);
   cinematicActive = true;
   cinematicElapsed = 0;
   cinematicStartAngle = Math.atan2(heroPos[0], heroPos[2]);
@@ -685,7 +683,7 @@ setActiveCamButton(initialViewParam);
 camButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     stopCinematic();
-    const cam = btn.dataset.cam as CameraPreset;
+    const cam = resolveCameraPreset(btn.dataset.cam ?? null, activeChar.id);
     activeView = cam;
     applyStudioCameraPreset(cam);
     setActiveCamButton(cam);
@@ -1449,6 +1447,9 @@ function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
   charTitleEl.textContent = activeChar.label;
   exportGlbBtn.textContent = activeChar.id === 'corvette' ? 'Animasyonlu GLB / Animated GLB' : 'GLB İndir';
   charButtons.forEach((b) => b.classList.toggle('active', b.dataset.char === activeChar.id));
+  underbodyCameraButton.hidden = activeChar.id !== 'corvette';
+  activeView = resolveCameraPreset(activeView, activeChar.id);
+  setActiveCamButton(activeView);
   syncQuadrixSubbarUI();
   syncMobileQuickAnim();
 
@@ -1714,9 +1715,9 @@ void loadSelectedModel(initialCharParam);
     if (activeChar.id === 'quadrix' && quadrixPiece) {
       selectQuadrixPiece(quadrixPiece);
     }
-    activeView = view;
-    setActiveCamButton(view);
-    applyStudioCameraPreset(view);
+    activeView = resolveCameraPreset(view, activeChar.id);
+    setActiveCamButton(activeView);
+    applyStudioCameraPreset();
     renderer.render(scene, camera);
   },
   playCinematic: () => {

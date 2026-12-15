@@ -3,12 +3,23 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createStaticShadowCache } from './staticShadowCache.ts';
 
 export type LightingPreset = 'reference' | 'hangar' | 'grazing' | 'cinematic';
-export type CameraPreset = 'front' | 'back' | 'right' | 'left' | 'hero';
+export type CameraPreset = 'front' | 'back' | 'right' | 'left' | 'hero' | 'underbody';
 
 export interface CameraFraming {
   targetY: number;
   dist: number;
   heroPos: [number, number, number];
+}
+
+export function cameraPresetOffset(preset: CameraPreset, { targetY, dist, heroPos }: CameraFraming) {
+  switch (preset) {
+    case 'front': return new THREE.Vector3(0, 0, dist);
+    case 'back': return new THREE.Vector3(0, 0, -dist);
+    case 'left': return new THREE.Vector3(dist, 0, 0);
+    case 'right': return new THREE.Vector3(-dist, 0, 0);
+    case 'underbody': return new THREE.Vector3(0.35, -1, 0.26).normalize().multiplyScalar(dist);
+    case 'hero': return new THREE.Vector3(heroPos[0], heroPos[1] - targetY, heroPos[2]);
+  }
 }
 
 export interface FootContactAnchor {
@@ -41,6 +52,7 @@ export interface SceneRig {
     feet?: readonly FootContactAnchor[],
   ) => void;
   setGridVisible: (visible: boolean) => void;
+  setUnderbodyLighting: (enabled: boolean) => void;
   setShadowCacheEnabled: (enabled: boolean) => void;
   dispose: () => void;
 }
@@ -133,6 +145,11 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
   const rimLight = new THREE.DirectionalLight(0xffffff, 1.05);
   rimLight.position.set(0.5, 3.0, -4.0);
   scene.add(rimLight);
+
+  const underbodyLight = new THREE.DirectionalLight(0xe9efff, 0.9);
+  underbodyLight.position.set(1.3, -2.0, 1.8);
+  underbodyLight.visible = false;
+  scene.add(underbodyLight);
 
   // Keep real robot self-shadowing on, while floor uses soft under-boot studio contact shadows
   const shadowPlane = new THREE.Mesh(
@@ -295,32 +312,13 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
     framing: CameraFraming = { targetY: 0.50, dist: 1.86, heroPos: [1.15, 0.72, 1.48] },
     options?: { targetOffsetY?: number; distScale?: number },
   ) => {
-    const { targetY, dist, heroPos } = framing;
     const offsetY = options?.targetOffsetY ?? 0;
     const extraScale = options?.distScale ?? 1;
     const basePortraitScale =
       camera.aspect < 0.92 ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1.0, 1.85) : 1.0;
     const portraitScale = basePortraitScale * extraScale;
-    const effectiveDist = dist * portraitScale;
-    const lookY = targetY + offsetY;
-    const target = new THREE.Vector3(0, lookY, 0);
-    if (preset === 'front') {
-      camera.position.set(0, lookY, effectiveDist);
-    } else if (preset === 'back') {
-      camera.position.set(0, lookY, -effectiveDist);
-    } else if (preset === 'right') {
-      // Character/Model's own right side is -X
-      camera.position.set(-effectiveDist, lookY, 0);
-    } else if (preset === 'left') {
-      // Character/Model's own left side is +X
-      camera.position.set(effectiveDist, lookY, 0);
-    } else {
-      camera.position.set(
-        heroPos[0] * portraitScale,
-        lookY + (heroPos[1] - targetY) * portraitScale,
-        heroPos[2] * portraitScale,
-      );
-    }
+    const target = new THREE.Vector3(0, framing.targetY + offsetY, 0);
+    camera.position.copy(cameraPresetOffset(preset, framing)).multiplyScalar(portraitScale).add(target);
     camera.lookAt(target);
     camera.updateProjectionMatrix();
     if (controls) {
@@ -351,6 +349,9 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
     setContactShadowLayout,
     setGridVisible: (v: boolean) => {
       gridHelper.visible = v;
+    },
+    setUnderbodyLighting: (enabled: boolean) => {
+      underbodyLight.visible = enabled;
     },
     setShadowCacheEnabled: shadowCache.setEnabled,
     dispose: () => {
