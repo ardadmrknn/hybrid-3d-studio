@@ -1008,6 +1008,11 @@ function setPointer(ev: PointerEvent) {
 }
 
 const pointerPresses = new Map<number, { x: number; y: number; touch: boolean; canPick: boolean }>();
+renderer.domElement.addEventListener('touchmove', (event) => {
+  // OrbitControls handles the drag. Cancel the browser gesture so the next HUD tap can emit a click.
+  if (!evalMode && activeChar.id === 'corvette' && event.cancelable) event.preventDefault();
+}, { passive: false });
+
 renderer.domElement.addEventListener('pointerdown', (ev) => {
   if (evalMode) return;
   const press = { x: ev.clientX, y: ev.clientY, touch: ev.pointerType === 'touch', canPick: true };
