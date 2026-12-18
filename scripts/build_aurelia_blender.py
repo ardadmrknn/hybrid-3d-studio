@@ -122,7 +122,7 @@ def rename_runtime_nodes():
 def remove_corvette_identity():
     remove_tokens = (
         "badge", "emblem", "nacelle", "rear-louver", "deck-slat", "rear-deck-skin",
-        "rear-deck-liner", "rear-script", "tl-red", "tl-clear", "tl-house", "rear-plate", "rear-plate-rim",
+        "rear-deck-liner", "rear-script", "rear-diffuser", "diffuser-fin", "tl-red", "tl-clear", "tl-house", "rear-plate", "rear-plate-rim",
     )
     for obj in list(bpy.data.objects):
         lowered = obj.name.lower()
@@ -191,17 +191,17 @@ def add_aurelia_rear_lamp_and_spoiler(chassis):
     )
     add_mesh(
         "aurelia-rear-diffuser-overlay",
-        [(-0.68, 2.452, 0.27), (0.68, 2.452, 0.27), (0.56, 2.452, 0.47), (-0.56, 2.452, 0.47)],
+        [(-0.54, 2.452, 0.24), (0.54, 2.452, 0.24), (0.44, 2.452, 0.38), (-0.44, 2.452, 0.38)],
         [(0, 1, 2, 3)], carbon, chassis, bevel=0.006,
     )
     spoiler = bpy.data.objects.new("aurelia-rear-spoiler", None)
     spoiler.empty_display_type = "PLAIN_AXES"
     spoiler.empty_display_size = 0.12
-    spoiler.location = (0.0, 2.12, 0.98)
+    spoiler.location = (0.0, 2.18, 0.88)
     chassis.users_collection[0].objects.link(spoiler)
-    add_box("aurelia-spoiler-wing", (1.22, 0.12, 0.042), carbon, spoiler, (0.0, -0.02, 0.0), bevel=0.014)
+    add_box("aurelia-spoiler-wing", (1.04, 0.10, 0.034), carbon, spoiler, (0.0, -0.02, 0.0), bevel=0.012)
     for side in (-1, 1):
-        add_box(f"aurelia-spoiler-post-{side}", (0.040, 0.09, 0.10), carbon, spoiler, (side * 0.42, -0.02, -0.055), bevel=0.007)
+        add_box(f"aurelia-spoiler-post-{side}", (0.036, 0.08, 0.075), carbon, spoiler, (side * 0.34, -0.02, -0.040), bevel=0.006)
     return spoiler
 
 
@@ -226,6 +226,43 @@ def add_aurelia_five_spoke_wheels():
                 bevel=0.008,
                 rot=(angle, 0.0, 0.0),
             )
+
+
+def reshape_aurelia_body_shell():
+    body = bpy.data.objects.get("corvette-body-shell")
+    if body is None:
+        return
+    inverse = body.matrix_world.inverted()
+    for vertex in body.data.vertices:
+        world = body.matrix_world @ vertex.co
+        if world.z > 0.70:
+            shoulder_t = min(1.0, max(0.0, (world.z - 0.70) / 0.40))
+            world.x *= 1.0 - 0.06 * shoulder_t
+        if world.y > 0.30 and world.z > 0.58:
+            rear_t = min(1.0, max(0.0, (world.y - 0.30) / 1.90))
+            world.z -= 0.10 * rear_t
+            world.x *= 1.0 - 0.08 * rear_t
+        if world.y < -1.0 and world.z > 0.76:
+            world.z -= 0.035
+        vertex.co = inverse @ world
+    body.data.update()
+
+
+def add_aurelia_fastback_and_front_fascia(chassis):
+    hatch = bpy.data.objects.get("aurelia-hatch")
+    paint = bpy.data.materials.get("aurelia-deep-forest-green")
+    glass = bpy.data.materials.get("aurelia-smoked-glass")
+    if hatch is not None:
+        add_mesh(
+            "aurelia-fastback-hatch-skin",
+            [(-0.74, -0.78, 0.08), (0.74, -0.78, 0.08), (0.70, 0.18, -0.10), (-0.70, 0.18, -0.10)],
+            [(0, 1, 2, 3)], paint, hatch, bevel=0.012, smooth=True,
+        )
+        add_mesh(
+            "aurelia-fastback-hatch-glass",
+            [(-0.52, -0.62, 0.12), (0.52, -0.62, 0.12), (0.48, -0.08, -0.02), (-0.48, -0.08, -0.02)],
+            [(0, 1, 2, 3)], glass, hatch, bevel=0.006,
+        )
 
 
 def add_authored_clip(obj, name, axis, values, frame_end=30):
@@ -310,6 +347,8 @@ def build_aurelia():
     rename_and_recolor_materials()
     remove_corvette_identity()
     chassis = bpy.data.objects["aurelia-chassis"]
+    reshape_aurelia_body_shell()
+    add_aurelia_fastback_and_front_fascia(chassis)
     add_aurelia_five_spoke_wheels()
     spoiler = add_aurelia_rear_lamp_and_spoiler(chassis)
     build_animations(chassis, spoiler)
