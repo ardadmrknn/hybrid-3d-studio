@@ -202,11 +202,11 @@ def add_aurelia_class_a_body(chassis):
         (-2.44, 0.78, 0.34, 0.58, 0.68),
         (-2.24, 1.04, 0.29, 0.66, 0.80),
         (-1.96, 1.14, 0.25, 0.72, 0.86),
-        (-1.30, 1.16, 0.24, 0.75, 0.92),
-        (-0.62, 1.20, 0.23, 0.74, 0.90),
+        (-1.30, 1.12, 0.24, 0.75, 0.92),
+        (-0.62, 1.16, 0.23, 0.74, 0.90),
         (0.10, 1.21, 0.23, 0.72, 0.91),
-        (0.78, 1.22, 0.24, 0.74, 0.90),
-        (1.35, 1.23, 0.27, 0.78, 0.91),
+        (0.78, 1.17, 0.24, 0.74, 0.90),
+        (1.35, 1.18, 0.27, 0.78, 0.91),
         (1.82, 1.17, 0.31, 0.80, 0.95),
         (2.18, 1.06, 0.37, 0.76, 0.85),
         (2.42, 0.88, 0.44, 0.69, 0.75),
@@ -223,15 +223,19 @@ def add_aurelia_class_a_body(chassis):
         rings.append([
             (0.0, y, crown),
             (0.46 * width, y, crown - 0.012),
-            (0.82 * width, y, shoulder + 0.018),
-            (width, y, shoulder - 0.055),
-            (1.01 * width, y, bottom + 0.15),
+            (0.72 * width, y, shoulder + 0.025),
+            (0.90 * width, y, shoulder + 0.015),
+            (1.02 * width, y, shoulder - 0.040),
+            (1.08 * width, y, bottom + 0.28),
+            (1.04 * width, y, bottom + 0.14),
             (0.82 * width, y, bottom + 0.025),
             (0.0, y, bottom),
             (-0.82 * width, y, bottom + 0.025),
-            (-1.01 * width, y, bottom + 0.15),
-            (-width, y, shoulder - 0.055),
-            (-0.82 * width, y, shoulder + 0.018),
+            (-1.04 * width, y, bottom + 0.14),
+            (-1.08 * width, y, bottom + 0.28),
+            (-1.02 * width, y, shoulder - 0.040),
+            (-0.90 * width, y, shoulder + 0.015),
+            (-0.72 * width, y, shoulder + 0.025),
             (-0.46 * width, y, crown - 0.012),
         ])
     vertices = [point for ring in rings for point in ring]
@@ -242,7 +246,7 @@ def add_aurelia_class_a_body(chassis):
         next_start = (index + 1) * ring_size
         y_mid = (sections[index][0] + sections[index + 1][0]) * 0.5
         for edge in range(ring_size):
-            if -1.10 <= y_mid <= 1.28 and edge in (0, 1, 2, 9, 10, 11):
+            if -1.10 <= y_mid <= 1.28 and edge in (0, 1, 2, 3, 12, 13, 14, 15):
                 continue
             edge_next = (edge + 1) % ring_size
             faces.append((start + edge, next_start + edge, next_start + edge_next, start + edge_next))
