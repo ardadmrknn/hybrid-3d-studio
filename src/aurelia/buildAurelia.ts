@@ -46,10 +46,10 @@ export interface AureliaBuiltModel {
 }
 
 const CAR_SCALE = 0.48;
-const DOOR_ANGLE = THREE.MathUtils.degToRad(62);
-const HOOD_ANGLE = THREE.MathUtils.degToRad(-38);
-const HATCH_ANGLE = THREE.MathUtils.degToRad(50);
-const SPOILER_ANGLE = THREE.MathUtils.degToRad(16);
+const DOOR_ANGLE = THREE.MathUtils.degToRad(42);
+const HOOD_ANGLE = THREE.MathUtils.degToRad(-26);
+const HATCH_ANGLE = THREE.MathUtils.degToRad(36);
+const SPOILER_ANGLE = THREE.MathUtils.degToRad(12);
 
 export function createAureliaModel(opts?: { initialPose?: PosePreset }): AureliaBuiltModel {
   const initialPose = opts?.initialPose ?? 'a-pose';

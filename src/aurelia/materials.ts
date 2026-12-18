@@ -39,14 +39,16 @@ export function upgradeAureliaGlbMaterials(root: THREE.Object3D, wireframe = fal
     } else if (name === 'aurelia-forged-carbon') {
       output = physical(name, '#11171b', 0.58, 0.29, 0.60);
     } else if (name === 'aurelia-smoked-glass') {
-      output = new THREE.MeshStandardMaterial({
+      output = new THREE.MeshPhysicalMaterial({
         name,
-        color: '#0a2029',
-        metalness: 0.02,
-        roughness: 0.16,
-        transparent: true,
-        opacity: 0.48,
-        depthWrite: false,
+        color: '#07151a',
+        metalness: 0.05,
+        roughness: 0.20,
+        transparent: false,
+        opacity: 1.0,
+        depthWrite: true,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.10,
         side: THREE.DoubleSide,
       });
     } else if (name === 'aurelia-led-lamp') {
