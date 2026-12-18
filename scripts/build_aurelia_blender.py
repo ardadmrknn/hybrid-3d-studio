@@ -137,7 +137,7 @@ def rename_runtime_nodes():
 
 def remove_corvette_identity():
     remove_tokens = (
-        "badge", "emblem", "nacelle", "rear-louver", "deck-slat", "rear-deck-skin",
+        "badge", "emblem", "nacelle", "rear-louver", "deck-slat", "deck-vent", "hatch-strut", "rear-deck-skin",
         "rear-deck-liner", "rear-script", "rear-diffuser", "diffuser-fin", "tl-red", "tl-clear", "tl-house", "rear-plate", "rear-plate-rim",
     )
     for obj in list(bpy.data.objects):
@@ -158,11 +158,11 @@ def remove_corvette_exterior():
         "frunk", "front-lower-cheek", "front-upper-brow", "front-splitter", "front-eblade",
         "front-strut", "grille", "hl-", "headlight", "door-skin", "door-glass",
         "door-aftcap", "door-silltop", "door-spear", "mirror-cap", "mirror-glass", "mirror-stalk",
-        "rear-fascia", "rear-vent", "rear-subframe-closeout", "rear-spoiler-base", "rear-louver",
+        "rear-fascia", "rear-vent", "rear-subframe-closeout", "rear-spoiler-base", "rear-louver", "deck-vent", "hatch-strut",
         "rear-plate", "rocker", "rocker-wing", "tl-", "exhaust-bore", "exhaust-outer",
         "underbody-exhaust", "underbody-exhaust-shield", "underbody-lt2-sump",
         "underbody-dct-case", "underbody-dct-reinforcement",
-        "nacelle", "scoop-", "steer-shroud", "wheelwell",
+        "nacelle", "scoop-", "steer-shroud", "wheelwell", "interior-mirror", "door-",
     )
     for obj in list(bpy.data.objects):
         if obj.type != "MESH":
@@ -198,18 +198,23 @@ def add_aurelia_class_a_body(chassis):
     glass = bpy.data.materials.get("aurelia-smoked-glass")
     tail = bpy.data.materials.get("aurelia-tail-lamp")
     led = bpy.data.materials.get("aurelia-led-lamp")
+    side_glass = glass.copy() if glass is not None else None
+    if side_glass is not None:
+        side_glass.name = "aurelia-side-window-glass"
+        set_value(side_glass, "Alpha", 0.16)
+        side_glass.surface_render_method = "DITHERED"
     sections = (
-        (-2.44, 0.78, 0.34, 0.58, 0.68),
-        (-2.24, 1.04, 0.29, 0.66, 0.80),
-        (-1.96, 1.14, 0.25, 0.72, 0.86),
-        (-1.30, 1.12, 0.24, 0.75, 0.92),
-        (-0.62, 1.16, 0.23, 0.74, 0.90),
-        (0.10, 1.21, 0.23, 0.72, 0.91),
-        (0.78, 1.17, 0.24, 0.74, 0.90),
-        (1.35, 1.18, 0.27, 0.78, 0.91),
-        (1.82, 1.17, 0.31, 0.80, 0.95),
-        (2.18, 1.06, 0.37, 0.76, 0.85),
-        (2.42, 0.88, 0.44, 0.69, 0.75),
+        (-2.44, 0.78, 0.34, 0.55, 0.63),
+        (-2.24, 0.98, 0.29, 0.62, 0.74),
+        (-1.96, 1.08, 0.25, 0.69, 0.81),
+        (-1.30, 1.06, 0.24, 0.73, 0.87),
+        (-0.62, 1.14, 0.23, 0.73, 0.89),
+        (0.10, 1.18, 0.23, 0.71, 0.90),
+        (0.78, 1.13, 0.24, 0.73, 0.88),
+        (1.35, 1.14, 0.27, 0.76, 0.89),
+        (1.82, 1.12, 0.31, 0.78, 0.92),
+        (2.18, 1.02, 0.37, 0.74, 0.82),
+        (2.42, 0.84, 0.44, 0.67, 0.72),
     )
     dense_sections = []
     for index, current in enumerate(sections):
@@ -282,13 +287,13 @@ def add_aurelia_class_a_body(chassis):
     for side in (-1, 1):
         add_mesh(
             f"aurelia-windshield-frame-{side}",
-            [(side * 0.68, -1.09, 0.77), (side * 0.72, -1.08, 0.79),
-             (side * 0.58, -0.70, 1.13), (side * 0.53, -0.72, 1.11)],
+            [(side * 0.685, -1.09, 0.77), (side * 0.705, -1.08, 0.79),
+             (side * 0.605, -0.70, 1.13), (side * 0.585, -0.72, 1.11)],
             [(0, 1, 2, 3) if side > 0 else (3, 2, 1, 0)], carbon, chassis, bevel=0.004,
         )
     roof_rows = [
-        (-0.72, 0.54, 1.12), (-0.34, 0.57, 1.145),
-        (0.12, 0.58, 1.135), (0.54, 0.57, 1.09), (0.86, 0.56, 1.04),
+        (-0.84, 0.51, 1.06), (-0.44, 0.56, 1.12),
+        (0.02, 0.59, 1.115), (0.52, 0.56, 1.06), (0.92, 0.52, 0.98),
     ]
     roof_vertices = [point for y, width, z in roof_rows for point in [(-width, y, z), (width, y, z)]]
     roof_faces = [(index * 2, index * 2 + 1, index * 2 + 3, index * 2 + 2) for index in range(len(roof_rows) - 1)]
@@ -316,9 +321,9 @@ def add_aurelia_class_a_body(chassis):
     for side in (-1, 1):
         side_window = add_mesh(
             f"aurelia-side-window-{side}",
-            [(side * 1.135, -1.02, 0.79), (side * 1.055, -0.70, 1.10),
-             (side * 1.055, 0.82, 1.03), (side * 1.16, 1.24, 0.84)],
-            [(0, 1, 2, 3)], glass, chassis, bevel=0.004,
+            [(side * 1.145, -0.94, 0.76), (side * 1.175, -0.86, 1.08),
+             (side * 1.225, 0.88, 0.98), (side * 1.205, 1.30, 0.80)],
+            [(0, 1, 2, 3)], side_glass, chassis, bevel=0.004,
         )
         door_pivot = bpy.data.objects.get("aurelia-door-l" if side > 0 else "aurelia-door-r")
         if door_pivot is not None:
@@ -326,19 +331,25 @@ def add_aurelia_class_a_body(chassis):
             side_window.parent = door_pivot
             side_window.matrix_world = window_world
         add_mesh(f"aurelia-a-pillar-{side}",
-                 [(side * 1.226, -1.03, 0.78), (side * 1.226, -0.98, 0.80),
-                  (side * 1.226, -0.68, 1.10), (side * 1.226, -0.72, 1.08)],
+                 [(side * 1.265, -1.03, 0.75), (side * 1.265, -0.98, 0.78),
+                  (side * 1.265, -0.68, 1.08), (side * 1.265, -0.72, 1.05)],
                  [(0, 1, 2, 3)], carbon, chassis)
         add_mesh(f"aurelia-b-pillar-{side}",
-                 [(side * 1.226, -0.03, 0.80), (side * 1.226, 0.05, 0.80),
-                  (side * 1.226, 0.05, 1.07), (side * 1.226, -0.03, 1.07)],
+                 [(side * 1.265, -0.03, 0.78), (side * 1.265, 0.05, 0.78),
+                  (side * 1.265, 0.05, 1.04), (side * 1.265, -0.03, 1.04)],
                  [(0, 1, 2, 3)], carbon, chassis)
         add_mesh(f"aurelia-c-pillar-{side}",
-                 [(side * 1.226, 0.80, 1.03), (side * 1.226, 0.87, 1.02),
-                  (side * 1.226, 1.26, 0.83), (side * 1.226, 1.20, 0.85)],
+                 [(side * 1.255, 0.86, 0.98), (side * 1.255, 0.94, 0.96),
+                  (side * 1.255, 1.31, 0.79), (side * 1.255, 1.24, 0.81)],
                  [(0, 1, 2, 3)], carbon, chassis)
-        add_box(f"aurelia-side-sill-{side}", (0.055, 1.92, 0.045), carbon, chassis,
-                (side * 1.22, -0.02, 0.24), bevel=0.008)
+        add_box(f"aurelia-side-sill-{side}", (0.070, 1.92, 0.055), carbon, chassis,
+                (side * 1.245, -0.02, 0.24), bevel=0.008)
+        add_box(f"aurelia-mirror-stalk-{side}", (0.026, 0.10, 0.026), carbon, chassis,
+                (side * 1.245, -1.02, 0.84), bevel=0.004, rot=(0.0, side * 0.08, side * 0.10))
+        add_box(f"aurelia-mirror-cap-{side}", (0.078, 0.15, 0.046), paint, chassis,
+                (side * 1.282, -1.08, 0.87), bevel=0.014, rot=(0.0, side * 0.10, side * 0.10))
+        add_box(f"aurelia-mirror-glass-{side}", (0.010, 0.105, 0.024), glass, chassis,
+                (side * 1.326, -1.08, 0.87), bevel=0.005, rot=(0.0, side * 0.10, side * 0.10))
 
     # Low, tapered doors follow the new belt line and remain children of the runtime pivots.
     for side, pivot_name in ((1, "aurelia-door-l"), (-1, "aurelia-door-r")):
@@ -346,13 +357,19 @@ def add_aurelia_class_a_body(chassis):
         if pivot is None:
             continue
         px, py, pz = pivot.location
-        world = [
-            body_outer_point(side, -0.90, 0.34), body_outer_point(side, 0.46, 0.36),
-            body_outer_point(side, 0.46, 0.69), body_outer_point(side, 0.16, 0.77),
-            body_outer_point(side, -0.70, 0.79), body_outer_point(side, -0.82, 0.72),
-        ]
+        world = []
+        door_rows = ((0.34, 0.004), (0.54, 0.012), (0.72, 0.006))
+        door_y = (-0.90, -0.35, 0.20, 0.46)
+        door_z = ((0.35, 0.36, 0.38, 0.36), (0.52, 0.55, 0.57, 0.53), (0.70, 0.75, 0.77, 0.71))
+        for row, (_, bulge) in enumerate(door_rows):
+            for col, y in enumerate(door_y):
+                z = door_z[row][col]
+                point = body_outer_point(side, y, z)
+                world.append((point[0] + side * bulge, y, z))
         local = [(x - px, y - py, z - pz) for x, y, z in world]
-        add_local_mesh(f"aurelia-door-skin-{side}", local, [(0, 1, 2, 3, 4, 5)], paint, pivot, bevel=0.012, smooth=True)
+        door_faces = [(row * 4 + col, row * 4 + col + 1, (row + 1) * 4 + col + 1, (row + 1) * 4 + col)
+                      for row in range(2) for col in range(3)]
+        add_local_mesh(f"aurelia-door-skin-{side}", local, door_faces, paint, pivot, bevel=0.012, smooth=True)
         inset_world = [
             body_outer_point(side, -0.52, 0.45, 0.010), body_outer_point(side, 0.22, 0.46, 0.010),
             body_outer_point(side, 0.23, 0.56, 0.010), body_outer_point(side, -0.48, 0.55, 0.010),
@@ -397,40 +414,40 @@ def add_aurelia_class_a_body(chassis):
                         (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], paint, hatch, bevel=0.008, smooth=True)
 
     # Front signature, headlamps, and splitter.
-    add_mesh("aurelia-front-grille", [(-0.76, -2.46, 0.28), (0.76, -2.46, 0.28),
-                                      (0.68, -2.49, 0.49), (-0.68, -2.49, 0.49)],
+    add_mesh("aurelia-front-grille", [(-0.64, -2.46, 0.29), (0.64, -2.46, 0.29),
+                                      (0.58, -2.49, 0.45), (-0.58, -2.49, 0.45)],
              [(0, 1, 2, 3)], carbon, chassis, bevel=0.008)
     add_mesh("aurelia-front-splitter",
-             [(-0.95, -2.54, 0.245), (0.95, -2.54, 0.245),
-              (0.84, -2.34, 0.275), (-0.84, -2.34, 0.275),
-              (-0.95, -2.54, 0.210), (0.95, -2.54, 0.210),
-              (0.84, -2.34, 0.240), (-0.84, -2.34, 0.240)],
+             [(-0.86, -2.54, 0.245), (0.86, -2.54, 0.245),
+              (0.76, -2.34, 0.275), (-0.76, -2.34, 0.275),
+              (-0.86, -2.54, 0.210), (0.86, -2.54, 0.210),
+              (0.76, -2.34, 0.240), (-0.76, -2.34, 0.240)],
              [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1),
               (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], carbon, chassis, bevel=0.006)
     for side in (-1, 1):
         quad = (0, 1, 2, 3) if side > 0 else (3, 2, 1, 0)
         add_mesh(f"aurelia-headlamp-housing-{side}",
-                 [(side * 0.14, -2.49, 0.605), (side * 1.02, -2.30, 0.615),
-                  (side * 0.96, -2.28, 0.685), (side * 0.20, -2.49, 0.675)],
+                 [(side * 0.24, -2.49, 0.625), (side * 0.98, -2.30, 0.63),
+                  (side * 0.94, -2.28, 0.675), (side * 0.30, -2.49, 0.67)],
                  [quad], carbon, chassis, bevel=0.004)
         add_mesh(f"aurelia-headlamp-{side}",
-                 [(side * 0.22, -2.505, 0.625), (side * 1.00, -2.325, 0.635),
-                  (side * 0.94, -2.31, 0.665), (side * 0.25, -2.505, 0.655)],
+                 [(side * 0.30, -2.505, 0.635), (side * 0.96, -2.325, 0.64),
+                  (side * 0.92, -2.31, 0.657), (side * 0.33, -2.505, 0.652)],
                  [quad], led, chassis, bevel=0.003)
         add_mesh(f"aurelia-side-intake-{side}",
-                 [(side * 1.17, -0.98, 0.48), (side * 1.205, -0.55, 0.53),
-                  (side * 1.205, -0.58, 0.78), (side * 1.19, -0.92, 0.72)],
+                 [(side * 1.165, -1.68, 0.44), (side * 1.195, -1.28, 0.50),
+                  (side * 1.195, -1.32, 0.69), (side * 1.175, -1.64, 0.65)],
                  [quad], carbon, chassis, bevel=0.006)
-        for fin_index, y in enumerate((-0.86, -0.72, -0.58)):
+        for fin_index, y in enumerate((-1.58, -1.46, -1.34)):
             add_mesh(f"aurelia-side-intake-fin-{side}-{fin_index}",
-                     [(side * 1.222, y - 0.055, 0.565 + 0.02 * fin_index),
-                      (side * 1.222, y + 0.055, 0.565 + 0.02 * fin_index),
-                      (side * 1.222, y + 0.055, 0.577 + 0.02 * fin_index),
-                      (side * 1.222, y - 0.055, 0.577 + 0.02 * fin_index)],
+                     [(side * 1.212, y - 0.055, 0.555 + 0.02 * fin_index),
+                      (side * 1.212, y + 0.055, 0.555 + 0.02 * fin_index),
+                      (side * 1.212, y + 0.055, 0.568 + 0.02 * fin_index),
+                      (side * 1.212, y - 0.055, 0.568 + 0.02 * fin_index)],
                      [quad], carbon, chassis, bevel=0.002)
 
-    for bar_index, z in enumerate((0.32, 0.36, 0.40, 0.44)):
-        add_box(f"aurelia-front-grille-bar-{bar_index}", (1.15, 0.025, 0.012), carbon, chassis,
+    for bar_index, z in enumerate((0.32, 0.355, 0.39, 0.425)):
+        add_box(f"aurelia-front-grille-bar-{bar_index}", (1.18, 0.025, 0.010), carbon, chassis,
                 (0.0, -2.505, z), bevel=0.002)
 
     # Split corner lamps and a tapered diffuser follow the rear reference.
@@ -494,13 +511,27 @@ def add_aurelia_class_a_body(chassis):
             paint_faces = []
             for index in range(segments + 1):
                 angle = math.pi * index / segments
-                y = wheel_y + math.cos(angle) * (wheel_r + 0.020)
+                y = wheel_y + math.cos(angle) * (wheel_r + 0.016)
                 z = 0.34 + math.sin(angle) * (wheel_r + 0.020)
-                paint_points.extend([(side * 1.234, y, z), (side * 1.238, y, z)])
+                paint_points.extend([(side * 1.180, y, z), (side * 1.205, y, z)])
             for index in range(segments):
                 start = index * 2
                 paint_faces.append((start, start + 1, start + 3, start + 2))
             add_mesh(f"aurelia-{tag}-paint-arch-{side}", paint_points, paint_faces, paint, chassis, bevel=0.003)
+
+    # A shallow floor-pan and exposed suspension bridge the exterior shell to the
+    # mechanical source asset in the underbody view.
+    for side in (-1, 1):
+        add_box(f"aurelia-underbody-side-pan-{side}", (0.25, 1.92, 0.050), battery, chassis,
+                (side * 0.78, 0.03, 0.115), bevel=0.008)
+        add_box(f"aurelia-underbody-front-arm-{side}", (0.08, 0.82, 0.08), battery_metal, chassis,
+                (side * 0.52, -1.32, 0.19), bevel=0.015, rot=(0.0, side * 0.12, side * 0.12))
+        add_box(f"aurelia-underbody-rear-arm-{side}", (0.08, 0.82, 0.08), battery_metal, chassis,
+                (side * 0.52, 1.34, 0.19), bevel=0.015, rot=(0.0, side * 0.12, -side * 0.12))
+        add_box(f"aurelia-underbody-front-crossbar-{side}", (0.42, 0.08, 0.075), battery_metal, chassis,
+                (side * 0.49, -1.33, 0.20), bevel=0.012)
+        add_box(f"aurelia-underbody-rear-crossbar-{side}", (0.42, 0.08, 0.075), battery_metal, chassis,
+                (side * 0.49, 1.36, 0.20), bevel=0.012)
 
 
 def add_box(name, size, material, parent, location, bevel=0.0, rot=(0.0, 0.0, 0.0)):
