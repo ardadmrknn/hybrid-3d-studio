@@ -323,16 +323,24 @@ def add_aurelia_class_a_body(chassis):
             continue
         px, py, pz = pivot.location
         world = [
-            (side * 1.18, -0.90, 0.34), (side * 1.20, 0.46, 0.36),
-            (side * 1.16, 0.47, 0.77), (side * 1.15, -0.82, 0.79),
+            (side * 1.225, -0.90, 0.34), (side * 1.235, 0.46, 0.36),
+            (side * 1.228, 0.46, 0.69), (side * 1.218, 0.16, 0.77),
+            (side * 1.212, -0.70, 0.79), (side * 1.215, -0.82, 0.72),
         ]
         local = [(x - px, y - py, z - pz) for x, y, z in world]
-        add_local_mesh(f"aurelia-door-skin-{side}", local, [(0, 1, 2, 3)], paint, pivot, bevel=0.012, smooth=True)
+        add_local_mesh(f"aurelia-door-skin-{side}", local, [(0, 1, 2, 3, 4, 5)], paint, pivot, bevel=0.012, smooth=True)
         add_local_mesh(f"aurelia-door-inset-{side}",
                        [(x - px, y - py, z - pz) for x, y, z in [
-                           (side * 1.186, -0.52, 0.45), (side * 1.191, 0.22, 0.46),
-                           (side * 1.175, 0.23, 0.56), (side * 1.173, -0.48, 0.55),
+                           (side * 1.225, -0.52, 0.45), (side * 1.230, 0.22, 0.46),
+                           (side * 1.225, 0.23, 0.56), (side * 1.223, -0.48, 0.55),
                        ]], [(0, 1, 2, 3)], carbon, pivot, bevel=0.004)
+
+        add_mesh(f"aurelia-door-crease-{side}",
+                 [(side * 1.238, -0.63, 0.48), (side * 1.238, 0.26, 0.48),
+                  (side * 1.238, 0.26, 0.494), (side * 1.238, -0.63, 0.494)],
+                 [(0, 1, 2, 3) if side > 0 else (3, 2, 1, 0)], carbon, chassis, bevel=0.002)
+        add_box(f"aurelia-door-handle-{side}", (0.022, 0.16, 0.028), carbon, chassis,
+                (side * 1.242, 0.06, 0.67), bevel=0.004)
 
     hood = bpy.data.objects.get("aurelia-hood")
     if hood is not None:
@@ -441,6 +449,17 @@ def add_aurelia_class_a_body(chassis):
                 start = index * 2
                 faces.append((start, start + 1, start + 3, start + 2))
             add_mesh(f"aurelia-{tag}-arch-{side}", points, faces, carbon, chassis, bevel=0.004)
+            paint_points = []
+            paint_faces = []
+            for index in range(segments + 1):
+                angle = math.pi * index / segments
+                y = wheel_y + math.cos(angle) * (wheel_r + 0.020)
+                z = 0.34 + math.sin(angle) * (wheel_r + 0.020)
+                paint_points.extend([(side * 1.234, y, z), (side * 1.238, y, z)])
+            for index in range(segments):
+                start = index * 2
+                paint_faces.append((start, start + 1, start + 3, start + 2))
+            add_mesh(f"aurelia-{tag}-paint-arch-{side}", paint_points, paint_faces, paint, chassis, bevel=0.003)
 
 
 def add_box(name, size, material, parent, location, bevel=0.0, rot=(0.0, 0.0, 0.0)):
