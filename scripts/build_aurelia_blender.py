@@ -305,14 +305,24 @@ def add_aurelia_class_a_body(chassis):
     set_value(frame, "Metallic", 0.02)
     set_value(frame, "Roughness", 0.56)
     set_value(frame, "Coat Weight", 0.0)
-    add_box("aurelia-greenhouse-roof-rail-l", (0.035, 1.62, 0.035), frame, chassis,
-            (-0.59, 0.05, 1.105), bevel=0.005)
-    add_box("aurelia-greenhouse-roof-rail-r", (0.035, 1.62, 0.035), frame, chassis,
-            (0.59, 0.05, 1.105), bevel=0.005)
-    add_box("aurelia-greenhouse-header-front", (1.16, 0.045, 0.035), frame, chassis,
-            (0.0, -0.73, 1.12), bevel=0.005)
-    add_box("aurelia-greenhouse-header-rear", (1.12, 0.045, 0.035), frame, chassis,
-            (0.0, 0.84, 1.04), bevel=0.005)
+    for side, rail_name in ((-1, "aurelia-greenhouse-roof-rail-l"), (1, "aurelia-greenhouse-roof-rail-r")):
+        rail_vertices = []
+        for y, width, z in roof_rows:
+            outer = side * (width + 0.018)
+            inner = side * (width - 0.018)
+            rail_vertices.extend([(outer, y, z + 0.018), (inner, y, z + 0.018),
+                                  (inner, y, z - 0.018), (outer, y, z - 0.018)])
+        rail_faces = []
+        for index in range(len(roof_rows) - 1):
+            start = index * 4
+            nxt = (index + 1) * 4
+            rail_faces.extend([(start, nxt, nxt + 1, start + 1),
+                               (start + 3, start + 2, nxt + 2, nxt + 3)])
+        add_mesh(rail_name, rail_vertices, rail_faces, frame, chassis, bevel=0.005, smooth=True)
+    add_box("aurelia-greenhouse-header-front", (1.10, 0.045, 0.035), frame, chassis,
+            (0.0, -0.82, 1.07), bevel=0.005)
+    add_box("aurelia-greenhouse-header-rear", (1.04, 0.045, 0.035), frame, chassis,
+            (0.0, 0.92, 0.99), bevel=0.005)
     add_mesh(
         "aurelia-greenhouse-rear-glass",
         [(-0.56, 0.86, 1.04), (0.56, 0.86, 1.04), (0.72, 1.27, 0.84), (-0.72, 1.27, 0.84)],
