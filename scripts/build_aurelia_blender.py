@@ -80,6 +80,15 @@ def rename_and_recolor_materials():
             set_value(material, "Transmission Weight", 0.0)
             set_value(material, "Specular IOR Level", 0.0)
             set_value(material, "Coat Weight", 0.0)
+        elif new_name == "aurelia-cockpit-display-glass":
+            set_color(material, (0.28, 0.10, 0.025))
+            set_value(material, "Metallic", 0.10)
+            set_value(material, "Roughness", 0.30)
+        elif new_name == "aurelia-digital-cluster":
+            set_color(material, (0.68, 0.25, 0.04))
+            set_value(material, "Emission Color", (0.45, 0.12, 0.02, 1.0))
+            set_value(material, "Emission Strength", 0.85)
+            set_value(material, "Roughness", 0.28)
         elif new_name == "aurelia-seat-leather":
             set_color(material, (0.012, 0.015, 0.018))
             set_value(material, "Metallic", 0.02)

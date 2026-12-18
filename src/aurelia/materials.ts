@@ -43,14 +43,23 @@ export function upgradeAureliaGlbMaterials(root: THREE.Object3D, wireframe = fal
         name,
         color: '#07151a',
         metalness: 0.05,
-        roughness: 0.20,
+        roughness: 0.34,
         transparent: false,
         opacity: 1.0,
         depthWrite: true,
-        clearcoat: 0.72,
-        clearcoatRoughness: 0.10,
+        clearcoat: 0.26,
+        clearcoatRoughness: 0.22,
         side: THREE.DoubleSide,
       });
+    } else if (name === 'aurelia-cockpit-display-glass') {
+      output = physical(name, '#6d3d13', 0.10, 0.30, 0.20);
+    } else if (name === 'aurelia-digital-cluster') {
+      const cluster = standard.clone();
+      cluster.color.set('#d17b24');
+      cluster.emissive.set('#9b4b12');
+      cluster.emissiveIntensity = 0.85;
+      cluster.roughness = 0.28;
+      output = cluster;
     } else if (name === 'aurelia-led-lamp') {
       const led = standard.clone();
       led.color.set('#e7f6ff');
