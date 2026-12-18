@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadStudioGltf } from '../shared/loadStudioGltf.ts';
 import { loadOnDemand } from '../shared/loadOnDemand.ts';
 import { modelAssetPaths } from '../shared/modelAssetPaths.ts';
+import { upgradeAureliaGlbMaterials, type AureliaGlbMaterialHandles } from './materials.ts';
+import { frontWheelYaw } from '../corvette/steering.ts';
 import type {
   AnimationClipId,
   CharacterAnimator,
@@ -48,19 +50,6 @@ const DOOR_ANGLE = THREE.MathUtils.degToRad(62);
 const HOOD_ANGLE = THREE.MathUtils.degToRad(-38);
 const HATCH_ANGLE = THREE.MathUtils.degToRad(50);
 const SPOILER_ANGLE = THREE.MathUtils.degToRad(16);
-
-function setMaterialLights(root: THREE.Object3D, enabled: boolean) {
-  root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
-    const materials = Array.isArray(object.material) ? object.material : [object.material];
-    for (const material of materials) {
-      const name = material.name.toLowerCase();
-      if (!name.includes('lamp')) continue;
-      const physical = material as THREE.MeshStandardMaterial;
-      physical.emissiveIntensity = enabled ? (name.includes('tail') ? 1.8 : 2.4) : 0.08;
-    }
-  });
-}
 
 export function createAureliaModel(opts?: { initialPose?: PosePreset }): AureliaBuiltModel {
   const initialPose = opts?.initialPose ?? 'a-pose';
@@ -113,6 +102,7 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
   let wheelRR: THREE.Object3D | null = null;
   let wheelSpin = 0;
   const authoredActions = new Map<string, THREE.AnimationAction>();
+  let materialHandles: AureliaGlbMaterialHandles | null = null;
 
   const emitState = () => onStateChange?.({ ...state });
   const getNode = (name: string) => chassis.getObjectByName(name) ?? null;
@@ -139,7 +129,7 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
       if (rest) {
         left.rotation.copy(rest);
         left.rotation.x += wheelSpin;
-        left.rotation.y += steerAngle;
+        left.rotation.y += frontWheelYaw(steerAngle, 1);
       }
     }
     if (right) {
@@ -147,7 +137,7 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
       if (rest) {
         right.rotation.copy(rest);
         right.rotation.x += wheelSpin;
-        right.rotation.y += steerAngle;
+        right.rotation.y += frontWheelYaw(steerAngle, -1);
       }
     }
     for (const wheel of [wheelRL, wheelRR]) {
@@ -166,7 +156,7 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
       if (rest) {
         right.rotation.copy(rest);
         right.rotation.x += wheelSpin;
-        right.rotation.y += steerAngle;
+        right.rotation.y += frontWheelYaw(steerAngle, -1);
       }
     }
     for (const wheel of [wheelRL, wheelRR]) {
@@ -240,6 +230,8 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
     chassis.scale.setScalar(CAR_SCALE);
     chassis.position.set(0, 0, 0);
     root.add(chassis);
+    materialHandles = upgradeAureliaGlbMaterials(chassis);
+    materialHandles.setLightsOn(state.lightsOn);
     for (const clip of gltf.animations) {
       authoredActions.set(clip.name, mixer.clipAction(clip, root));
     }
@@ -276,6 +268,7 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
             : nextOwner === 'aurelia-hood' ? 'hood'
               : nextOwner === 'aurelia-hatch' ? 'hatch'
                 : nextOwner === 'aurelia-rear-spoiler' ? 'spoiler'
+                    : material?.name.includes('lamp') ? 'lights'
                   : undefined;
         meshes[object.name] = object;
         meshToHitMeta.set(object, {
@@ -301,7 +294,6 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
     addJoint('aurelia-wheel-fl', 'Sol Ön Teker / Front Left Wheel', wheelFL, [0, -30, 0], [0, 30, 0]);
     addJoint('aurelia-wheel-fr', 'Sağ Ön Teker / Front Right Wheel', wheelFR, [0, -30, 0], [0, 30, 0]);
     destructionGroups['aurelia-chassis'] = [doorL, doorR, hood, hatch, spoiler].filter((part): part is THREE.Object3D => Boolean(part));
-    setMaterialLights(chassis, state.lightsOn);
     applyPosePreset(initialPose);
     syncAuthoredClip();
     onModelLoaded?.();
@@ -348,7 +340,7 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
     else if (part === 'hatch') state.hatch = !state.hatch;
     else if (part === 'roof') state.roofClosed = !state.roofClosed;
     else if (part === 'spoiler') { state.spoilerRaised = !state.spoilerRaised; state.spoiler = state.spoilerRaised; }
-    else if (part === 'lights') { state.lightsOn = !state.lightsOn; setMaterialLights(chassis, state.lightsOn); }
+    else if (part === 'lights') { state.lightsOn = !state.lightsOn; materialHandles?.setLightsOn(state.lightsOn); }
     emitState();
   };
   const setAllOpen = (open: boolean) => {
@@ -357,17 +349,13 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
   const setSteerDeg = (deg: number) => { state.steerDeg = THREE.MathUtils.clamp(deg, -28, 28); emitState(); };
   const runtime: CharacterRuntime = {
     nodes, meshes, sockets, colliders, destructionGroups, joints,
-    get materialsAll() {
-      const result: THREE.Material[] = [];
-      for (const mesh of Object.values(meshes)) for (const material of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) result.push(material);
-      return result;
-    },
+    get materialsAll() { return materialHandles?.materialsAll ?? []; },
     applyPosePreset,
     setExplodeFactor: applyExplode,
-    setSpecialOption: (key, value) => { if (key === 'aurelia-lights') { state.lightsOn = value; setMaterialLights(chassis, value); emitState(); } },
+    setSpecialOption: (key, value) => { if (key === 'aurelia-lights') { state.lightsOn = value; materialHandles?.setLightsOn(value); emitState(); } },
     resolveHitMeta: (hit) => meshToHitMeta.get(hit.object) ?? { partName: 'aurelia-chassis', jointId: 'aurelia-chassis', materialName: 'aurelia-deep-forest-green' },
     handleClickHit: (hit) => { const toggle = meshToToggle.get(hit.object); if (!toggle) return false; togglePart(toggle); return true; },
-    dispose: () => animator.dispose(),
+    dispose: () => { animator.dispose(); chassis.traverse((object) => { if (object instanceof THREE.Mesh) object.geometry.dispose(); }); materialHandles?.dispose(); },
   };
   return {
     root, runtime, animator,

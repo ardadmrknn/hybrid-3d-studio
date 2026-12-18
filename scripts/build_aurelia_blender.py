@@ -46,7 +46,7 @@ def set_socket(bsdf, name, value):
         socket.default_value = value
 
 
-def make_material(name, color, metallic=0.0, roughness=0.4, coat=0.0, emission=None):
+def make_material(name, color, metallic=0.0, roughness=0.4, coat=0.0, emission=None, alpha=1.0):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bsdf = next(node for node in mat.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
@@ -55,6 +55,14 @@ def make_material(name, color, metallic=0.0, roughness=0.4, coat=0.0, emission=N
     set_socket(bsdf, "Roughness", roughness)
     set_socket(bsdf, "Coat Weight", coat)
     set_socket(bsdf, "Coat Roughness", 0.08)
+    set_socket(bsdf, "Alpha", alpha)
+    set_socket(bsdf, "Transmission Weight", 0.24 if alpha < 1.0 else 0.0)
+    if alpha < 1.0:
+        if hasattr(mat, "surface_render_method"):
+            mat.surface_render_method = "BLENDED"
+        elif hasattr(mat, "blend_method"):
+            mat.blend_method = "BLEND"
+        mat.use_backface_culling = False
     if emission is not None:
         set_socket(bsdf, "Emission Color", (*emission[0], 1.0))
         set_socket(bsdf, "Emission Strength", emission[1])
@@ -67,7 +75,7 @@ def materials():
         "paint_dark": make_material("aurelia-green-shadow", (0.008, 0.075, 0.035), metallic=0.50, roughness=0.24, coat=0.5),
         "carbon": make_material("aurelia-forged-carbon", (0.001, 0.0015, 0.002), metallic=0.0, roughness=0.88),
         "undertray": make_material("aurelia-undertray-graphite", (0.015, 0.021, 0.025), metallic=0.18, roughness=0.76),
-    "glass": make_material("aurelia-smoked-glass", (0.003, 0.012, 0.018), metallic=0.02, roughness=0.22, coat=0.30),
+    "glass": make_material("aurelia-smoked-glass", (0.003, 0.012, 0.018), metallic=0.02, roughness=0.08, coat=0.75, alpha=0.42),
         "interior": make_material("aurelia-cabin-graphite", (0.018, 0.022, 0.026), metallic=0.08, roughness=0.66),
         "leather": make_material("aurelia-seat-leather", (0.052, 0.062, 0.066), metallic=0.0, roughness=0.55, coat=0.25),
         "accent": make_material("aurelia-copper-accent", (0.50, 0.20, 0.045), metallic=0.68, roughness=0.24, coat=0.35),
@@ -194,15 +202,49 @@ def build_body(mats, chassis):
     add_cube("aurelia-front-grille", (1.13, 0.06, 0.20), mats["carbon"], chassis, (0.0, -2.365, 0.43), bevel=0.025)
     for i in range(7):
         add_cube(f"aurelia-grille-slat-{i}", (1.0, 0.012, 0.012), mats["aluminum"], chassis, (0.0, -2.405, 0.36 + i * 0.028), bevel=0.004)
+    for side in (-1, 1):
+        headlamp = [
+            (side * 0.22, -2.405, 0.73),
+            (side * 0.70, -2.365, 0.77),
+            (side * 0.62, -2.365, 0.84),
+            (side * 0.28, -2.405, 0.81),
+        ]
+        add_panel(f"aurelia-headlamp-lens-{side}", headlamp, mats["light"], chassis, 0.008)
+        add_cube(f"aurelia-front-canard-{side}", (0.25, 0.28, 0.045), mats["carbon"], chassis, (side * 0.78, -2.18, 0.34), rot=(0.0, side * 0.16, 0.0), bevel=0.012)
     add_cube("aurelia-diffuser", (1.68, 0.40, 0.16), mats["carbon"], chassis, (0.0, 2.18, 0.27), bevel=0.035)
     for side in (-1, 1):
         add_cube(f"aurelia-side-intake-{side}", (0.035, 0.42, 0.25), mats["carbon"], chassis, (side * 1.015, -1.03, 0.55), bevel=0.018)
         add_cube(f"aurelia-intake-fin-{side}", (0.04, 0.24, 0.018), mats["aluminum"], chassis, (side * 1.04, -1.05, 0.55), rot=(0.0, 0.0, side * 0.1), bevel=0.004)
+        for front, wheel_y in ((True, -1.42), (False, 1.38)):
+            arch_points = []
+            for step in range(13):
+                angle = math.pi * step / 12.0
+                arch_points.append((side * 1.035, wheel_y + math.cos(angle) * 0.395, 0.455 + math.sin(angle) * 0.395))
+            for step in range(len(arch_points) - 1):
+                add_beam(f"aurelia-fender-arch-{side}-{'f' if front else 'r'}-{step}", arch_points[step], arch_points[step + 1], 0.018, mats["paint_dark"], chassis)
+        add_cube(f"aurelia-side-sculpt-{side}", (0.024, 1.55, 0.028), mats["paint_dark"], chassis, (side * 1.045, -0.02, 0.67), bevel=0.008)
 
 
 def build_glazing_and_trim(mats, chassis):
-    # Keep the canopy inside the shoulder line so it reads as a single coupe cabin.
-    add_cube("aurelia-roof-panel", (0.90, 1.58, 0.050), mats["glass"], chassis, (0.0, 0.03, 1.20), rot=(0.02, 0.0, 0.0), bevel=0.030)
+    # A curved canopy follows the shoulder line like a Class-A roof shell.
+    roof_verts = []
+    roof_faces = []
+    for ix in range(5):
+        x = -0.46 + ix * 0.23
+        for iy in range(7):
+            y = -0.78 + iy * 0.26
+            crown = 0.060 * (1.0 - (x / 0.46) ** 2) + 0.022 * (1.0 - ((y + 0.02) / 0.78) ** 2)
+            roof_verts.append((x, y, 1.17 + crown))
+    for ix in range(4):
+        for iy in range(6):
+            a = ix * 7 + iy
+            roof_faces.append((a, a + 7, a + 8, a + 1))
+    roof = add_mesh("aurelia-roof-panel", roof_verts, roof_faces, mats["glass"], chassis, bevel=0.008, smooth=True)
+    solidify = roof.modifiers.new("canopy-thickness", "SOLIDIFY")
+    solidify.thickness = 0.018
+    solidify.offset = -1.0
+    for side in (-1, 1):
+        add_beam(f"aurelia-roof-rail-{side}", (side * 0.47, -0.72, 1.16), (side * 0.47, 0.70, 1.15), 0.018, mats["carbon"], chassis)
     for side in (1, -1):
         x = side * 0.89
         add_panel(f"aurelia-side-window-front-{side}", [(x, -0.76, 0.98), (x, -0.13, 1.02), (x, -0.24, 1.24), (x, -0.70, 1.25)], mats["glass"], chassis, 0.006)
@@ -210,6 +252,8 @@ def build_glazing_and_trim(mats, chassis):
         add_cube(f"aurelia-a-pillar-{side}", (0.040, 0.11, 0.32), mats["carbon"], chassis, (x, -0.75, 1.12), rot=(0.0, side * 0.36, 0.0), bevel=0.010)
         add_cube(f"aurelia-b-pillar-{side}", (0.040, 0.09, 0.30), mats["carbon"], chassis, (x, -0.10, 1.12), rot=(0.0, side * 0.06, 0.0), bevel=0.008)
         add_cube(f"aurelia-c-pillar-{side}", (0.040, 0.11, 0.28), mats["carbon"], chassis, (x, 0.64, 1.09), rot=(0.0, -side * 0.28, 0.0), bevel=0.008)
+        add_beam(f"aurelia-a-pillar-rail-{side}", (side * 0.88, -0.78, 0.97), (side * 0.46, -0.70, 1.17), 0.022, mats["carbon"], chassis)
+        add_beam(f"aurelia-c-pillar-rail-{side}", (side * 0.46, 0.67, 1.16), (side * 0.88, 0.72, 0.96), 0.022, mats["carbon"], chassis)
     add_panel("aurelia-windshield", [(-0.78, -0.83, 0.96), (0.78, -0.83, 0.96), (0.64, -0.63, 1.25), (-0.64, -0.63, 1.25)], mats["glass"], chassis, 0.009)
     add_panel("aurelia-rear-glass", [(-0.68, 0.77, 0.96), (0.68, 0.77, 0.96), (0.54, 0.54, 1.17), (-0.54, 0.54, 1.17)], mats["glass"], chassis, 0.008)
     for side in (-1, 1):
@@ -230,7 +274,8 @@ def build_articulated_panels(mats, chassis):
         add_cube(f"aurelia-door-card-{tag}", (0.078, 0.79, 0.27), mats["interior"], pivot, (side * 0.013, -0.04, -0.11), bevel=0.025)
         add_cube(f"aurelia-door-accent-{tag}", (0.085, 0.40, 0.025), mats["accent"], pivot, (side * 0.015, 0.01, 0.06), rot=(0.0, 0.0, side * 0.10), bevel=0.006)
         add_cube(f"aurelia-door-handle-{tag}", (0.09, 0.22, 0.035), mats["aluminum"], pivot, (side * 0.02, -0.16, 0.10), bevel=0.009)
-        add_panel(f"aurelia-door-glass-{tag}", [(side * 1.04, -0.75, 0.90), (side * 1.04, 0.08, 0.92), (side * 1.04, -0.02, 1.18), (side * 1.04, -0.64, 1.20)], mats["glass"], chassis, 0.005)
+        # Door glazing follows the same hinge pivot as the skin and interior card.
+        add_panel(f"aurelia-door-glass-{tag}", [(side * 0.03, -0.43, 0.21), (side * 0.03, 0.40, 0.23), (side * 0.03, 0.30, 0.49), (side * 0.03, -0.32, 0.51)], mats["glass"], pivot, 0.005)
 
     hatch = new_empty("aurelia-hatch", chassis, (0.0, 1.48, 0.86))
     add_cube("aurelia-hatch-panel", (1.62, 0.70, 0.10), mats["paint"], hatch, (0.0, 0.36, 0.02), rot=(0.08, 0.0, 0.0), bevel=0.040)
@@ -254,10 +299,14 @@ def build_cockpit(mats, chassis):
     add_cube("aurelia-dashboard", (1.78, 0.24, 0.32), mats["interior"], cabin, (0.0, -0.72, 0.90), bevel=0.045)
     add_cube("aurelia-dashboard-display", (0.76, 0.035, 0.22), mats["glass"], cabin, (0.15, -0.86, 0.99), bevel=0.012)
     add_cube("aurelia-dashboard-display-glow", (0.52, 0.012, 0.04), mats["light"], cabin, (0.15, -0.881, 0.99), bevel=0.004)
+    add_cube("aurelia-dashboard-center-vent", (0.52, 0.035, 0.055), mats["carbon"], cabin, (-0.12, -0.855, 0.91), bevel=0.014)
+    add_cube("aurelia-dashboard-vent-trim", (0.47, 0.012, 0.012), mats["accent"], cabin, (-0.12, -0.877, 0.91), bevel=0.004)
     add_cube("aurelia-center-console", (0.32, 1.00, 0.20), mats["carbon"], cabin, (0.0, -0.08, 0.58), rot=(math.radians(-6), 0.0, 0.0), bevel=0.035)
     add_cube("aurelia-console-trim", (0.12, 0.66, 0.025), mats["accent"], cabin, (0.0, -0.09, 0.69), rot=(math.radians(-6), 0.0, 0.0), bevel=0.008)
-    add_cylinder("aurelia-steering-wheel", 0.18, 0.045, mats["leather"], cabin, (0.43, -0.55, 0.92), rot=(0.0, math.pi / 2.0, 0.0), vertices=32)
+    add_torus("aurelia-steering-wheel", 0.16, 0.022, mats["leather"], cabin, (0.43, -0.55, 0.92), rot=(0.0, math.pi / 2.0, 0.0))
     add_cylinder("aurelia-steering-hub", 0.055, 0.060, mats["accent"], cabin, (0.43, -0.55, 0.92), rot=(0.0, math.pi / 2.0, 0.0), vertices=20)
+    for spoke, angle in enumerate((0.0, math.tau / 3.0, math.tau * 2.0 / 3.0)):
+        add_cube(f"aurelia-steering-spoke-{spoke}", (0.025, 0.13, 0.018), mats["aluminum"], cabin, (0.43, -0.55 + math.cos(angle) * 0.07, 0.92 + math.sin(angle) * 0.07), rot=(angle, 0.0, 0.0), bevel=0.006)
     add_cube("aurelia-shifter", (0.13, 0.20, 0.16), mats["aluminum"], cabin, (0.0, -0.08, 0.81), bevel=0.025)
 
 
@@ -265,7 +314,12 @@ def build_underbody(mats, chassis):
     add_cube("aurelia-undertray-front", (1.42, 1.20, 0.07), mats["undertray"], chassis, (0.0, -0.88, 0.20), bevel=0.025)
     add_cube("aurelia-battery-tunnel", (0.48, 2.28, 0.16), mats["undertray"], chassis, (0.0, 0.28, 0.21), bevel=0.035)
     add_cube("aurelia-undertray-rear", (1.48, 0.88, 0.07), mats["undertray"], chassis, (0.0, 1.55, 0.20), bevel=0.025)
+    add_cube("aurelia-front-e-drive", (0.58, 0.48, 0.18), mats["undertray"], chassis, (0.0, -1.08, 0.23), bevel=0.026)
+    add_cube("aurelia-front-e-drive-cap", (0.42, 0.28, 0.045), mats["heat"], chassis, (0.0, -1.08, 0.34), bevel=0.012)
     for side in (-1, 1):
+        add_beam(f"aurelia-front-lower-arm-{side}", (side * 0.10, -1.38, 0.27), (side * 0.86, -1.42, 0.39), 0.035, mats["aluminum"], chassis)
+        add_beam(f"aurelia-front-upper-arm-{side}", (side * 0.18, -1.48, 0.35), (side * 0.80, -1.40, 0.52), 0.028, mats["aluminum"], chassis)
+        add_cylinder(f"aurelia-front-spring-{side}", 0.055, 0.26, mats["brake"], chassis, (side * 0.78, -1.42, 0.51), vertices=16)
         add_cube(f"aurelia-exhaust-heat-shield-{side}", (0.38, 0.72, 0.035), mats["heat"], chassis, (side * 0.53, 1.43, 0.29), bevel=0.02)
         add_beam(f"aurelia-rear-lower-arm-{side}", (side * 0.10, 1.34, 0.27), (side * 0.86, 1.42, 0.39), 0.035, mats["aluminum"], chassis)
         add_beam(f"aurelia-rear-upper-arm-{side}", (side * 0.18, 1.58, 0.35), (side * 0.82, 1.47, 0.53), 0.028, mats["aluminum"], chassis)
