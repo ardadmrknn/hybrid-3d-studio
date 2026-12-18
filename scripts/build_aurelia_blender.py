@@ -159,6 +159,8 @@ def remove_corvette_exterior():
         "door-aftcap", "door-silltop", "door-spear", "mirror-cap", "mirror-glass", "mirror-stalk",
         "rear-fascia", "rear-vent", "rear-subframe-closeout", "rear-spoiler-base", "rear-louver",
         "rear-plate", "rocker", "rocker-wing", "tl-", "exhaust-bore", "exhaust-outer",
+        "underbody-exhaust", "underbody-exhaust-shield", "underbody-lt2-sump",
+        "underbody-dct-case", "underbody-dct-reinforcement",
         "nacelle", "scoop-", "steer-shroud", "wheelwell",
     )
     for obj in list(bpy.data.objects):
@@ -196,9 +198,9 @@ def add_aurelia_class_a_body(chassis):
     tail = bpy.data.materials.get("aurelia-tail-lamp")
     led = bpy.data.materials.get("aurelia-led-lamp")
     sections = (
-        (-2.44, 0.66, 0.38, 0.62, 0.66),
-        (-2.24, 0.92, 0.31, 0.70, 0.78),
-        (-1.88, 1.08, 0.27, 0.73, 0.90),
+        (-2.44, 0.78, 0.34, 0.58, 0.68),
+        (-2.24, 1.04, 0.29, 0.66, 0.80),
+        (-1.96, 1.14, 0.25, 0.72, 0.86),
         (-1.30, 1.16, 0.24, 0.75, 0.92),
         (-0.62, 1.20, 0.23, 0.74, 0.90),
         (0.10, 1.21, 0.23, 0.72, 0.91),
@@ -230,7 +232,10 @@ def add_aurelia_class_a_body(chassis):
     for index in range(len(rings) - 1):
         start = index * ring_size
         next_start = (index + 1) * ring_size
+        y_mid = (sections[index][0] + sections[index + 1][0]) * 0.5
         for edge in range(ring_size):
+            if -1.10 <= y_mid <= 1.28 and edge in (0, 1, 2, 9, 10, 11):
+                continue
             edge_next = (edge + 1) % ring_size
             faces.append((start + edge, next_start + edge, next_start + edge_next, start + edge_next))
     faces.append(tuple(range(ring_size - 1, -1, -1)))
@@ -257,6 +262,15 @@ def add_aurelia_class_a_body(chassis):
     roof_vertices = [point for y, width, z in roof_rows for point in [(-width, y, z), (width, y, z)]]
     roof_faces = [(index * 2, index * 2 + 1, index * 2 + 3, index * 2 + 2) for index in range(len(roof_rows) - 1)]
     add_mesh("aurelia-greenhouse-roof", roof_vertices, roof_faces, glass, chassis, bevel=0.006, smooth=True)
+    frame = bpy.data.materials.get("aurelia-underbody-matte") or carbon
+    add_box("aurelia-greenhouse-roof-rail-l", (0.035, 1.62, 0.035), frame, chassis,
+            (-0.59, 0.05, 1.105), bevel=0.005)
+    add_box("aurelia-greenhouse-roof-rail-r", (0.035, 1.62, 0.035), frame, chassis,
+            (0.59, 0.05, 1.105), bevel=0.005)
+    add_box("aurelia-greenhouse-header-front", (1.16, 0.045, 0.035), frame, chassis,
+            (0.0, -0.73, 1.12), bevel=0.005)
+    add_box("aurelia-greenhouse-header-rear", (1.12, 0.045, 0.035), frame, chassis,
+            (0.0, 0.84, 1.04), bevel=0.005)
     add_mesh(
         "aurelia-greenhouse-rear-glass",
         [(-0.56, 0.86, 1.04), (0.56, 0.86, 1.04), (0.72, 1.27, 0.84), (-0.72, 1.27, 0.84)],
@@ -336,17 +350,41 @@ def add_aurelia_class_a_body(chassis):
                         (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], paint, hatch, bevel=0.008, smooth=True)
 
     # Front signature, headlamps, and splitter.
-    add_mesh("aurelia-front-grille", [(-0.72, -2.455, 0.35), (0.72, -2.455, 0.35),
-                                      (0.62, -2.46, 0.51), (-0.62, -2.46, 0.51)],
+    add_mesh("aurelia-front-grille", [(-0.76, -2.46, 0.28), (0.76, -2.46, 0.28),
+                                      (0.68, -2.49, 0.49), (-0.68, -2.49, 0.49)],
              [(0, 1, 2, 3)], carbon, chassis, bevel=0.008)
-    add_box("aurelia-front-splitter", (1.72, 0.18, 0.035), carbon, chassis, (0.0, -2.45, 0.30), bevel=0.012)
+    add_mesh("aurelia-front-splitter",
+             [(-0.95, -2.54, 0.245), (0.95, -2.54, 0.245),
+              (0.84, -2.34, 0.275), (-0.84, -2.34, 0.275),
+              (-0.95, -2.54, 0.210), (0.95, -2.54, 0.210),
+              (0.84, -2.34, 0.240), (-0.84, -2.34, 0.240)],
+             [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1),
+              (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], carbon, chassis, bevel=0.006)
     for side in (-1, 1):
-        add_box(f"aurelia-headlamp-{side}", (0.28, 0.052, 0.035), led, chassis,
-                (side * 0.78, -2.425, 0.64), bevel=0.008, rot=(0.0, 0.0, side * 0.24))
+        quad = (0, 1, 2, 3) if side > 0 else (3, 2, 1, 0)
+        add_mesh(f"aurelia-headlamp-housing-{side}",
+                 [(side * 0.14, -2.49, 0.605), (side * 1.02, -2.30, 0.615),
+                  (side * 0.96, -2.28, 0.685), (side * 0.20, -2.49, 0.675)],
+                 [quad], carbon, chassis, bevel=0.004)
+        add_mesh(f"aurelia-headlamp-{side}",
+                 [(side * 0.22, -2.505, 0.625), (side * 1.00, -2.325, 0.635),
+                  (side * 0.94, -2.31, 0.665), (side * 0.25, -2.505, 0.655)],
+                 [quad], led, chassis, bevel=0.003)
         add_mesh(f"aurelia-side-intake-{side}",
-                 [(side * 1.19, 0.22, 0.52), (side * 1.215, 0.65, 0.55),
-                  (side * 1.22, 0.52, 0.79), (side * 1.20, 0.26, 0.73)],
-                 [(0, 1, 2, 3)], carbon, chassis, bevel=0.006)
+                 [(side * 1.17, -0.98, 0.48), (side * 1.205, -0.55, 0.53),
+                  (side * 1.205, -0.58, 0.78), (side * 1.19, -0.92, 0.72)],
+                 [quad], carbon, chassis, bevel=0.006)
+        for fin_index, y in enumerate((-0.86, -0.72, -0.58)):
+            add_mesh(f"aurelia-side-intake-fin-{side}-{fin_index}",
+                     [(side * 1.222, y - 0.055, 0.565 + 0.02 * fin_index),
+                      (side * 1.222, y + 0.055, 0.565 + 0.02 * fin_index),
+                      (side * 1.222, y + 0.055, 0.577 + 0.02 * fin_index),
+                      (side * 1.222, y - 0.055, 0.577 + 0.02 * fin_index)],
+                     [quad], carbon, chassis, bevel=0.002)
+
+    for bar_index, z in enumerate((0.32, 0.36, 0.40, 0.44)):
+        add_box(f"aurelia-front-grille-bar-{bar_index}", (1.15, 0.025, 0.012), carbon, chassis,
+                (0.0, -2.505, z), bevel=0.002)
 
     # Split corner lamps and a tapered diffuser follow the rear reference.
     for side in (-1, 1):
@@ -361,6 +399,17 @@ def add_aurelia_class_a_body(chassis):
     for index, x in enumerate((-0.46, 0.0, 0.46)):
         add_box(f"aurelia-diffuser-fin-{index}", (0.035, 0.14, 0.16), carbon, chassis,
                 (x, 2.47, 0.30), bevel=0.006)
+
+    battery = bpy.data.materials.get("aurelia-undertray-molded-graphite") or carbon
+    battery_metal = bpy.data.materials.get("aurelia-underbody-cast-aluminum") or bpy.data.materials.get("aurelia-underbody-heat-shield") or battery
+    add_box("aurelia-ev-battery-tray", (0.64, 2.05, 0.075), battery_metal, chassis,
+            (0.0, 0.02, 0.135), bevel=0.012)
+    for rib_index, x in enumerate((-0.24, -0.08, 0.08, 0.24)):
+        add_box(f"aurelia-battery-rib-{rib_index}", (0.026, 1.94, 0.026), battery, chassis,
+                (x, 0.02, 0.187), bevel=0.004)
+    for seam_index, y in enumerate((-0.78, -0.46, -0.14, 0.18, 0.50, 0.82)):
+        add_box(f"aurelia-battery-cross-rib-{seam_index}", (0.60, 0.022, 0.018), battery, chassis,
+                (0.0, y, 0.178), bevel=0.003)
     for side in (-1, 1):
         add_box(f"aurelia-rear-exhaust-{side}", (0.26, 0.045, 0.11), carbon, chassis,
                 (side * 0.65, 2.47, 0.51), bevel=0.014)

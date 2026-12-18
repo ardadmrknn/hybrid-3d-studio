@@ -17,7 +17,7 @@ export function cameraPresetOffset(preset: CameraPreset, { targetY, dist, heroPo
     case 'back': return new THREE.Vector3(0, 0, -dist);
     case 'left': return new THREE.Vector3(dist, 0, 0);
     case 'right': return new THREE.Vector3(-dist, 0, 0);
-    case 'underbody': return new THREE.Vector3(0.35, -1, 0.26).normalize().multiplyScalar(dist);
+    case 'underbody': return new THREE.Vector3(0.0, -1.0, -0.32).normalize().multiplyScalar(dist);
     case 'hero': return new THREE.Vector3(heroPos[0], heroPos[1] - targetY, heroPos[2]);
   }
 }
@@ -147,7 +147,7 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
   scene.add(rimLight);
 
   const underbodyLight = new THREE.DirectionalLight(0xe9efff, 0.9);
-  underbodyLight.position.set(1.3, -2.0, 1.8);
+  underbodyLight.position.set(1.3, -2.0, -1.8);
   underbodyLight.visible = false;
   scene.add(underbodyLight);
 
@@ -352,6 +352,8 @@ export function createStudioScene(canvas: HTMLCanvasElement): SceneRig {
     },
     setUnderbodyLighting: (enabled: boolean) => {
       underbodyLight.visible = enabled;
+      shadowPlane.visible = !enabled;
+      contactBlob.visible = !enabled;
     },
     setShadowCacheEnabled: shadowCache.setEnabled,
     dispose: () => {

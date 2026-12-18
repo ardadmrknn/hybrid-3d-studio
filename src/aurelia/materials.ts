@@ -41,14 +41,17 @@ export function upgradeAureliaGlbMaterials(root: THREE.Object3D, wireframe = fal
     } else if (name === 'aurelia-smoked-glass') {
       output = new THREE.MeshPhysicalMaterial({
         name,
-        color: '#07151a',
-        metalness: 0.05,
-        roughness: 0.34,
-        transparent: false,
-        opacity: 1.0,
-        depthWrite: true,
-        clearcoat: 0.26,
-        clearcoatRoughness: 0.22,
+        color: '#102021',
+        metalness: 0.02,
+        roughness: 0.12,
+        transparent: true,
+        opacity: 0.56,
+        depthWrite: false,
+        transmission: 0.16,
+        ior: 1.45,
+        thickness: 0.012,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.08,
         side: THREE.DoubleSide,
       });
     } else if (name === 'aurelia-cockpit-display-glass') {
