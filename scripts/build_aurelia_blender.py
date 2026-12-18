@@ -241,11 +241,13 @@ def add_aurelia_class_a_body(chassis):
         [(-0.68, -1.08, 0.78), (0.68, -1.08, 0.78), (0.54, -0.72, 1.12), (-0.54, -0.72, 1.12)],
         [(0, 1, 2, 3)], glass, chassis, bevel=0.006,
     )
-    add_mesh(
-        "aurelia-greenhouse-roof",
-        [(-0.54, -0.72, 1.12), (0.54, -0.72, 1.12), (0.56, 0.86, 1.04), (-0.56, 0.86, 1.04)],
-        [(0, 1, 2, 3)], glass, chassis, bevel=0.006,
-    )
+    roof_rows = [
+        (-0.72, 0.54, 1.12), (-0.34, 0.57, 1.145),
+        (0.12, 0.58, 1.135), (0.54, 0.57, 1.09), (0.86, 0.56, 1.04),
+    ]
+    roof_vertices = [point for y, width, z in roof_rows for point in [(-width, y, z), (width, y, z)]]
+    roof_faces = [(index * 2, index * 2 + 1, index * 2 + 3, index * 2 + 2) for index in range(len(roof_rows) - 1)]
+    add_mesh("aurelia-greenhouse-roof", roof_vertices, roof_faces, glass, chassis, bevel=0.006, smooth=True)
     add_mesh(
         "aurelia-greenhouse-rear-glass",
         [(-0.56, 0.86, 1.04), (0.56, 0.86, 1.04), (0.72, 1.27, 0.84), (-0.72, 1.27, 0.84)],
