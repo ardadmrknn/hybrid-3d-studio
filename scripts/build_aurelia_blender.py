@@ -13,6 +13,7 @@ import os
 import bpy
 import bmesh
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -259,6 +260,14 @@ def add_aurelia_class_a_body(chassis):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(body.data)
     bm.free()
+    bpy.context.view_layer.update()
+    body_bvh = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+
+    def body_outer_point(side, y, z, clearance=0.008):
+        hit, _, _, _ = body_bvh.ray_cast(Vector((side * 1.65, y, z)), Vector((-side, 0.0, 0.0)), 1.8)
+        if hit is None:
+            return (side * 1.24, y, z)
+        return (hit.x + side * clearance, y, z)
 
     # A low, continuous greenhouse with the same shared section curves as the body.
     add_mesh(
@@ -334,17 +343,19 @@ def add_aurelia_class_a_body(chassis):
             continue
         px, py, pz = pivot.location
         world = [
-            (side * 1.225, -0.90, 0.34), (side * 1.235, 0.46, 0.36),
-            (side * 1.228, 0.46, 0.69), (side * 1.218, 0.16, 0.77),
-            (side * 1.212, -0.70, 0.79), (side * 1.215, -0.82, 0.72),
+            body_outer_point(side, -0.90, 0.34), body_outer_point(side, 0.46, 0.36),
+            body_outer_point(side, 0.46, 0.69), body_outer_point(side, 0.16, 0.77),
+            body_outer_point(side, -0.70, 0.79), body_outer_point(side, -0.82, 0.72),
         ]
         local = [(x - px, y - py, z - pz) for x, y, z in world]
         add_local_mesh(f"aurelia-door-skin-{side}", local, [(0, 1, 2, 3, 4, 5)], paint, pivot, bevel=0.012, smooth=True)
+        inset_world = [
+            body_outer_point(side, -0.52, 0.45, 0.010), body_outer_point(side, 0.22, 0.46, 0.010),
+            body_outer_point(side, 0.23, 0.56, 0.010), body_outer_point(side, -0.48, 0.55, 0.010),
+        ]
         add_local_mesh(f"aurelia-door-inset-{side}",
-                       [(x - px, y - py, z - pz) for x, y, z in [
-                           (side * 1.225, -0.52, 0.45), (side * 1.230, 0.22, 0.46),
-                           (side * 1.225, 0.23, 0.56), (side * 1.223, -0.48, 0.55),
-                       ]], [(0, 1, 2, 3)], carbon, pivot, bevel=0.004)
+                       [(x - px, y - py, z - pz) for x, y, z in inset_world],
+                       [(0, 1, 2, 3)], carbon, pivot, bevel=0.004)
 
         add_mesh(f"aurelia-door-crease-{side}",
                  [(side * 1.238, -0.63, 0.48), (side * 1.238, 0.26, 0.48),
