@@ -255,6 +255,13 @@ def add_aurelia_class_a_body(chassis):
         [(-0.68, -1.08, 0.78), (0.68, -1.08, 0.78), (0.54, -0.72, 1.12), (-0.54, -0.72, 1.12)],
         [(0, 1, 2, 3)], glass, chassis, bevel=0.006,
     )
+    for side in (-1, 1):
+        add_mesh(
+            f"aurelia-windshield-frame-{side}",
+            [(side * 0.68, -1.09, 0.77), (side * 0.72, -1.08, 0.79),
+             (side * 0.58, -0.70, 1.13), (side * 0.53, -0.72, 1.11)],
+            [(0, 1, 2, 3) if side > 0 else (3, 2, 1, 0)], carbon, chassis, bevel=0.004,
+        )
     roof_rows = [
         (-0.72, 0.54, 1.12), (-0.34, 0.57, 1.145),
         (0.12, 0.58, 1.135), (0.54, 0.57, 1.09), (0.86, 0.56, 1.04),
@@ -262,7 +269,13 @@ def add_aurelia_class_a_body(chassis):
     roof_vertices = [point for y, width, z in roof_rows for point in [(-width, y, z), (width, y, z)]]
     roof_faces = [(index * 2, index * 2 + 1, index * 2 + 3, index * 2 + 2) for index in range(len(roof_rows) - 1)]
     add_mesh("aurelia-greenhouse-roof", roof_vertices, roof_faces, glass, chassis, bevel=0.006, smooth=True)
-    frame = bpy.data.materials.get("aurelia-underbody-matte") or carbon
+    frame_source = bpy.data.materials.get("aurelia-underbody-matte") or carbon
+    frame = frame_source.copy()
+    frame.name = "aurelia-greenhouse-frame"
+    set_color(frame, (0.004, 0.006, 0.008))
+    set_value(frame, "Metallic", 0.02)
+    set_value(frame, "Roughness", 0.56)
+    set_value(frame, "Coat Weight", 0.0)
     add_box("aurelia-greenhouse-roof-rail-l", (0.035, 1.62, 0.035), frame, chassis,
             (-0.59, 0.05, 1.105), bevel=0.005)
     add_box("aurelia-greenhouse-roof-rail-r", (0.035, 1.62, 0.035), frame, chassis,
