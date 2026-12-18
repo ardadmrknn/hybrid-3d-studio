@@ -112,6 +112,7 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
   let wheelRL: THREE.Object3D | null = null;
   let wheelRR: THREE.Object3D | null = null;
   let wheelSpin = 0;
+  const authoredActions = new Map<string, THREE.AnimationAction>();
 
   const emitState = () => onStateChange?.({ ...state });
   const getNode = (name: string) => chassis.getObjectByName(name) ?? null;
@@ -141,6 +142,25 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
         left.rotation.y += steerAngle;
       }
     }
+    if (right) {
+      const rest = restRotations.get(right.name);
+      if (rest) {
+        right.rotation.copy(rest);
+        right.rotation.x += wheelSpin;
+        right.rotation.y += steerAngle;
+      }
+    }
+    for (const wheel of [wheelRL, wheelRR]) {
+      if (!wheel) continue;
+      const rest = restRotations.get(wheel.name);
+      if (!rest) continue;
+      wheel.rotation.copy(rest);
+      wheel.rotation.x += wheelSpin;
+    }
+  };
+
+  const syncNonAuthoredWheels = () => {
+    const right = wheelFR;
     if (right) {
       const rest = restRotations.get(right.name);
       if (rest) {
@@ -191,6 +211,24 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
     emitState();
   };
 
+  const syncAuthoredClip = () => {
+    const selected = activeClip === 'idle'
+      ? 'Aurelia_Showroom_Idle'
+      : activeClip === 'walk'
+        ? 'Aurelia_Wheel_Spin'
+        : null;
+    for (const [name, action] of authoredActions) {
+      if (name === selected) {
+        action.enabled = true;
+        action.reset();
+        action.setLoop(THREE.LoopRepeat, Infinity);
+        action.play();
+      } else {
+        action.stop();
+      }
+    }
+  };
+
   const loader = new GLTFLoader();
   const glbUrl = new URL(`${import.meta.env.BASE_URL}${modelAssetPaths.aurelia}`, window.location.href).href;
   const load = loadOnDemand(async () => {
@@ -202,6 +240,9 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
     chassis.scale.setScalar(CAR_SCALE);
     chassis.position.set(0, 0, 0);
     root.add(chassis);
+    for (const clip of gltf.animations) {
+      authoredActions.set(clip.name, mixer.clipAction(clip, root));
+    }
     for (const key of Object.keys(nodes)) delete nodes[key];
     for (const key of Object.keys(meshes)) delete meshes[key];
     for (const key of Object.keys(joints)) delete joints[key];
@@ -262,6 +303,7 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
     destructionGroups['aurelia-chassis'] = [doorL, doorR, hood, hatch, spoiler].filter((part): part is THREE.Object3D => Boolean(part));
     setMaterialLights(chassis, state.lightsOn);
     applyPosePreset(initialPose);
+    syncAuthoredClip();
     onModelLoaded?.();
   });
 
@@ -269,7 +311,11 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
   const animator: AureliaAnimator = {
     mixer,
     get activeId() { return activeClip; },
-    playClip: (id) => { activeClip = id; if (id === 'a-pose' || id === 'side-neutral') applyPosePreset(id); },
+    playClip: (id) => {
+      activeClip = id;
+      if (id === 'a-pose' || id === 'side-neutral') applyPosePreset(id);
+      syncAuthoredClip();
+    },
     stopAll: () => mixer.stopAllAction(),
     update: (deltaSec, elapsedSec, mechanicalDeltaSec = deltaSec) => {
       const alpha = 1 - Math.exp(-Math.min(0.1, Math.max(0, mechanicalDeltaSec)) * 10);
@@ -281,15 +327,17 @@ export function createAureliaModel(opts?: { initialPose?: PosePreset }): Aurelia
       if (spoiler) spoiler.rotation.x = THREE.MathUtils.lerp(spoiler.rotation.x, state.spoilerRaised ? SPOILER_ANGLE : 0, alpha);
       steerAngle = THREE.MathUtils.lerp(steerAngle, THREE.MathUtils.degToRad(state.steerDeg), alpha);
       syncSteering();
+      const authoredWheelSpin = authoredActions.has('Aurelia_Wheel_Spin');
       if (activeClip === 'walk') {
         wheelSpin += deltaSec * 4.2;
-        syncSteering();
-      } else if (activeClip === 'idle') {
+        if (!authoredWheelSpin) syncSteering();
+      } else if (activeClip === 'idle' && !authoredActions.has('Aurelia_Showroom_Idle')) {
         chassis.position.y = Math.sin(t * 2.2) * 0.0008;
       } else if (activeClip === 'hover') {
         chassis.rotation.y += deltaSec * 0.45;
       }
       mixer.update(deltaSec);
+      if (activeClip === 'walk' && authoredWheelSpin) syncNonAuthoredWheels();
     },
     dispose: () => mixer.stopAllAction(),
   };
