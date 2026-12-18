@@ -2,5 +2,5 @@ export const modelAssetPaths = {
   luna: 'models/luna-localmesh.glb?v=4c65eab6',
   kitsune: 'models/kitsune-localmesh.glb?v=c2556221',
   corvette: 'models/corvette-eray.glb?v=8ee66bb6',
-  aurelia: 'models/aurelia-gt-r.glb?v=7e4f1582',
+  aurelia: 'models/aurelia-gt-r.glb?v=12d3d50f',
 } as const;

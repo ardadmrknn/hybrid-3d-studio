@@ -210,6 +210,13 @@ def add_aurelia_class_a_body(chassis):
         (2.18, 1.06, 0.37, 0.76, 0.85),
         (2.42, 0.88, 0.44, 0.69, 0.75),
     )
+    dense_sections = []
+    for index, current in enumerate(sections):
+        dense_sections.append(current)
+        if index + 1 < len(sections):
+            following = sections[index + 1]
+            dense_sections.append(tuple((a + b) * 0.5 for a, b in zip(current, following)))
+    sections = tuple(dense_sections)
     rings = []
     for y, width, bottom, shoulder, crown in sections:
         rings.append([
@@ -243,6 +250,10 @@ def add_aurelia_class_a_body(chassis):
     faces.append(tuple(end + edge for edge in range(ring_size)))
     body = add_mesh("aurelia-class-a-body", vertices, faces, paint, chassis, bevel=0.008, smooth=True)
     body.data.update()
+    surface = body.modifiers.new("aurelia-class-a-surface", "SUBSURF")
+    surface.subdivision_type = "CATMULL_CLARK"
+    surface.levels = 1
+    surface.render_levels = 1
     bm = bmesh.new()
     bm.from_mesh(body.data)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
