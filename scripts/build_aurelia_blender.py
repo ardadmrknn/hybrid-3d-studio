@@ -337,9 +337,19 @@ def add_aurelia_class_a_body(chassis):
                   (side * 1.22, 0.52, 0.79), (side * 1.20, 0.26, 0.73)],
                  [(0, 1, 2, 3)], carbon, chassis, bevel=0.006)
 
-    # Rear tail-bar and integrated diffuser keep the reference's wide, clean rear.
-    add_box("aurelia-tail-light-bar", (1.44, 0.035, 0.045), tail, chassis, (0.0, 2.44, 0.78), bevel=0.008)
-    add_box("aurelia-rear-diffuser", (1.42, 0.16, 0.11), carbon, chassis, (0.0, 2.44, 0.33), bevel=0.012)
+    # Split corner lamps and a tapered diffuser follow the rear reference.
+    for side in (-1, 1):
+        add_box(f"aurelia-tail-housing-{side}", (0.64, 0.040, 0.072), carbon, chassis,
+                (side * 0.52, 2.44, 0.78), bevel=0.010)
+        add_box(f"aurelia-tail-light-{side}", (0.50, 0.050, 0.030), tail, chassis,
+                (side * 0.52, 2.465, 0.79), bevel=0.006)
+    add_mesh("aurelia-rear-diffuser",
+             [(-0.84, 2.44, 0.38), (0.84, 2.44, 0.38),
+              (0.64, 2.46, 0.23), (-0.64, 2.46, 0.23)],
+             [(0, 1, 2, 3)], carbon, chassis, bevel=0.010)
+    for index, x in enumerate((-0.46, 0.0, 0.46)):
+        add_box(f"aurelia-diffuser-fin-{index}", (0.035, 0.14, 0.16), carbon, chassis,
+                (x, 2.47, 0.30), bevel=0.006)
     for side in (-1, 1):
         add_box(f"aurelia-rear-exhaust-{side}", (0.26, 0.045, 0.11), carbon, chassis,
                 (side * 0.65, 2.47, 0.51), bevel=0.014)
