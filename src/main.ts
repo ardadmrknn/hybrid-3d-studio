@@ -7,6 +7,8 @@ import { createScoutRobotAnimator } from './robot/animations.ts';
 import { createScoutExportSnapshot } from './robot/exportScout.ts';
 import { createLocalMeshLunaModel, lunaModelPath } from './luna/buildLocalMeshLuna.ts';
 import { createLocalMeshKitsuneModel, kitsuneModelPath } from './kitsune/buildLocalMeshKitsune.ts';
+import { modelAssetPaths } from './shared/modelAssetPaths.ts';
+import { createAureliaModel, type AureliaInteractiveState, type AureliaPartToggle } from './aurelia/buildAurelia.ts';
 import { createQuadrixPiecesModel } from './quadrix/buildQuadrixPieces.ts';
 import { createQuadrixBoardModel } from './quadrix/buildQuadrixBoard.ts';
 import {
@@ -33,7 +35,7 @@ if (evalMode) {
 }
 
 const rawCharParam = params.get('char');
-const validCharIds: readonly CharacterId[] = ['robot', 'luna', 'kitsune', 'quadrix', 'quadrix-board', 'corvette'];
+const validCharIds: readonly CharacterId[] = ['robot', 'luna', 'kitsune', 'quadrix', 'quadrix-board', 'corvette', 'aurelia'];
 const initialCharParam: CharacterId = validCharIds.includes(rawCharParam as CharacterId)
   ? (rawCharParam as CharacterId)
   : 'robot';
@@ -46,7 +48,7 @@ const initialPoseParam: PosePreset = params.get('pose') === 'side-neutral' ? 'si
 const rawViewParam = params.get('view');
 const validCameraPresets: readonly CameraPreset[] = ['hero', 'front', 'back', 'left', 'right'];
 function resolveCameraPreset(view: string | null, id: CharacterId): CameraPreset {
-  if (view === 'underbody') return id === 'corvette' ? view : 'hero';
+  if (view === 'underbody') return id === 'corvette' || id === 'aurelia' ? view : 'hero';
   return validCameraPresets.includes(view as CameraPreset) ? view as CameraPreset : 'hero';
 }
 const initialViewParam = resolveCameraPreset(rawViewParam, initialCharParam);
@@ -284,6 +286,15 @@ const corvetteEntry: CharacterEntry = {
 };
 attachPivotMarkers(corvetteEntry);
 
+const aureliaBuilt = createAureliaModel({ initialPose: initialPoseParam });
+
+const aureliaEntry: CharacterEntry = {
+  id: 'aurelia', label: 'Aurelia — Class-A Electric GT', badge: 'Aurelia Electric GT 3B', root: aureliaBuilt.root, runtime: aureliaBuilt.runtime, animator: aureliaBuilt.animator,
+  cameraFraming: { targetY: 0.28, dist: 2.82, heroPos: [1.74, 0.92, 1.92] }, contactShadowConfig: { positions: [[0, 0.001, 0.36], [0, 0.001, -0.36]], size: [0.96, 1.16] },
+  specialToggle: { key: 'aurelia-lights', label: 'LED Farlar & Stoplar / LED Lights', defaultChecked: true },
+};
+attachPivotMarkers(aureliaEntry);
+
 const characters: Record<CharacterId, CharacterEntry> = {
   get robot() {
     return getScout().entry;
@@ -293,12 +304,14 @@ const characters: Record<CharacterId, CharacterEntry> = {
   quadrix: quadrixEntry,
   'quadrix-board': quadrixBoardEntry,
   corvette: corvetteEntry,
+  aurelia: aureliaEntry,
 };
 
 const deferredModels: Partial<Record<CharacterId, { readonly ready: Promise<void> }>> = {
   luna: lunaBuilt,
   kitsune: kitsuneBuilt,
   corvette: corvetteBuilt,
+  aurelia: aureliaBuilt,
 };
 const readyModels = new Set<CharacterId>();
 
@@ -309,10 +322,11 @@ const specialOptionState: Record<CharacterId, boolean> = {
   quadrix: true,
   'quadrix-board': true,
   corvette: true,
+  aurelia: true,
 };
 
 let activeChar: CharacterEntry = characters[initialCharParam];
-studio.setShadowCacheEnabled(activeChar.id === 'corvette');
+studio.setShadowCacheEnabled(activeChar.id === 'corvette' || activeChar.id === 'aurelia');
 let activeView: CameraPreset = initialViewParam;
 let activeClip: AnimationClipId = initialPoseParam;
 scene.add(activeChar.root);
@@ -420,15 +434,16 @@ function getCameraBounds() {
     if (activeChar.id === 'kitsune') bounds.max.y += 0.13;
     cameraBounds.set(key, bounds);
   }
-  if (key === 'corvette' && corvettePanelsExtended) {
-    let extended = cameraBounds.get('corvette-extended');
+  if ((key === 'corvette' || key === 'aurelia') && corvettePanelsExtended) {
+    const extendedKey = `${key}-extended`;
+    let extended = cameraBounds.get(extendedKey);
     if (!extended) {
       // The doors reach ±0.86 and the hardtop reaches 1.02 during a full motion cycle.
       extended = bounds.clone();
       extended.min.x = Math.min(extended.min.x, -0.88);
       extended.max.x = Math.max(extended.max.x, 0.88);
-      extended.max.y = Math.max(extended.max.y, 1.04);
-      cameraBounds.set('corvette-extended', extended);
+      extended.max.y = Math.max(extended.max.y, key === 'aurelia' ? 0.82 : 1.04);
+      cameraBounds.set(extendedKey, extended);
     }
     return extended;
   }
@@ -442,7 +457,11 @@ function getCameraFramingOpts(view = activeView) {
   const portraitScale = camera.aspect < 0.92
     ? THREE.MathUtils.clamp(0.86 / Math.max(0.32, camera.aspect), 1, 1.85)
     : 1;
-  const baseline = activeChar.id === 'corvette' ? Math.max(1.23, height * 1.38 / width) : 1;
+  const baseline = activeChar.id === 'aurelia'
+    ? Math.max(1.05, height * 1.08 / width)
+    : activeChar.id === 'corvette'
+      ? Math.max(1.23, height * 1.38 / width)
+      : 1;
   const direction = cameraPresetOffset(view, activeChar.cameraFraming);
   const baseDistance = direction.length();
   const bounds = evalMode ? undefined : getCameraBounds();
@@ -541,6 +560,7 @@ const refImgLuna = document.getElementById('ref-img-luna') as HTMLImageElement;
 const refImgKitsune = document.getElementById('ref-img-kitsune') as HTMLImageElement;
 const refImgQuadrix = document.getElementById('ref-img-quadrix') as HTMLImageElement;
 const refImgCorvette = document.getElementById('ref-img-corvette') as HTMLImageElement;
+const refImgAurelia = document.getElementById('ref-img-aurelia') as HTMLImageElement;
 let refsLoaded = false;
 
 function openAboutModal() {
@@ -558,6 +578,7 @@ function openAboutModal() {
     refImgKitsune.src = `${baseUrl}refs/kitsune-views.webp`;
     refImgQuadrix.src = `${baseUrl}refs/quadrix-views.webp`;
     refImgCorvette.src = `${baseUrl}refs/corvette-views.webp`;
+    refImgAurelia.src = `${baseUrl}refs/aurelia-views.webp`;
     refsLoaded = true;
   }
   aboutModal.showModal();
@@ -695,7 +716,7 @@ const mobileQuickAnimBtn = document.getElementById('mobile-quick-anim') as HTMLB
 const animButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anim]'));
 const syncMobileQuickAnim = () => {
   const isWalking = !manualMode && activeClip === 'walk';
-  mobileQuickAnimBtn.textContent = activeChar.id === 'corvette'
+  mobileQuickAnimBtn.textContent = activeChar.id === 'corvette' || activeChar.id === 'aurelia'
     ? isWalking ? 'Durdur / Stop' : 'Tekerlekleri Döndür / Spin Wheels'
     : isWalking ? '⏹ A-Poz' : '▶ Yürüyüş';
   mobileQuickAnimBtn.classList.toggle('active', isWalking);
@@ -764,7 +785,7 @@ function populateJointSelect() {
             : `quadrix-piece-${activeQuadrixPiece}`
           : activeChar.id === 'quadrix-board'
             ? 'quadrix-board-cabinet'
-            : activeChar.id === 'corvette'
+            : activeChar.id === 'corvette' || activeChar.id === 'aurelia'
               ? 'corvette-door-l'
               : 'helmet';
   selectedJointId = jointList.some((j) => j.id === preferred) ? preferred : (jointList[0]?.id ?? '');
@@ -1008,7 +1029,7 @@ function setPointer(ev: PointerEvent) {
 const pointerPresses = new Map<number, { x: number; y: number; touch: boolean; canPick: boolean }>();
 renderer.domElement.addEventListener('touchmove', (event) => {
   // OrbitControls handles the drag. Cancel the browser gesture so the next HUD tap can emit a click.
-  if (!evalMode && activeChar.id === 'corvette' && event.cancelable) event.preventDefault();
+  if (!evalMode && (activeChar.id === 'corvette' || activeChar.id === 'aurelia') && event.cancelable) event.preventDefault();
 }, { passive: false });
 
 renderer.domElement.addEventListener('pointerdown', (ev) => {
@@ -1107,7 +1128,7 @@ function isObjectChainVisible(obj: THREE.Object3D): boolean {
 
 function getActivePickables(): THREE.Mesh[] {
   const meshes = Object.values(activeChar.runtime.meshes);
-  return activeChar.id === 'corvette' ? meshes : meshes.filter((m) => isObjectChainVisible(m));
+  return activeChar.id === 'corvette' || activeChar.id === 'aurelia' ? meshes : meshes.filter((m) => isObjectChainVisible(m));
 }
 
 function countMeshInstances(mesh: THREE.Mesh): number {
@@ -1171,6 +1192,7 @@ function buildPartsManifest() {
     quadrix: 'quadrix-root',
     'quadrix-board': 'quadrix-board-root',
     corvette: 'corvette-root',
+    aurelia: 'aurelia-root',
   };
   const rootKey = rootKeyByChar[activeChar.id];
   const parts = Object.entries(activeChar.runtime.nodes)
@@ -1199,6 +1221,7 @@ function buildPartsManifest() {
     quadrix: activeQuadrixPiece === 'all' ? 'quadrix-tetromino-set' : `quadrix-piece-${activeQuadrixPiece}`,
     'quadrix-board': 'quadrix-playable-board',
     corvette: 'corvette-eray-2024',
+    aurelia: 'aurelia-electric-gt',
   };
   return {
     model: modelSlugByChar[activeChar.id],
@@ -1236,7 +1259,7 @@ exportManifestBtn.addEventListener('click', () => {
 });
 
 exportGlbBtn.addEventListener('click', () => {
-  const assetPath = activeChar.id === 'luna' ? lunaModelPath : activeChar.id === 'kitsune' ? kitsuneModelPath : null;
+  const assetPath = activeChar.id === 'luna' ? lunaModelPath : activeChar.id === 'kitsune' ? kitsuneModelPath : activeChar.id === 'aurelia' ? modelAssetPaths.aurelia : null;
   if (assetPath) {
     const link = document.createElement('a');
     link.href = `${import.meta.env.BASE_URL}${assetPath}`;
@@ -1309,42 +1332,57 @@ quadrixBoardBuilt.setOnStateChange((snap, meshVisibilityChanged) => {
   if (meshVisibilityChanged && activeChar.id === 'quadrix-board') updateStatsUI();
 });
 
-function syncCorvetteHudFromState(st: CorvetteInteractiveState) {
-  const allOpen = st.doorL && st.doorR && st.hood && st.rearHatch && !st.roofClosed;
+function syncCorvetteHudFromState(st: CorvetteInteractiveState | AureliaInteractiveState) {
+  const isAurelia = activeChar.id === 'aurelia';
+  const aureliaState = isAurelia ? st as AureliaInteractiveState : undefined;
+  const corvetteState = isAurelia ? undefined : st as CorvetteInteractiveState;
+  const allOpen = aureliaState
+    ? aureliaState.doorL && aureliaState.doorR && aureliaState.hood && aureliaState.hatch && aureliaState.spoilerRaised
+    : Boolean(corvetteState?.doorL && corvetteState.doorR && corvetteState.hood && corvetteState.rearHatch && !corvetteState.roofClosed);
   corvetteActionBtns.forEach((btn) => {
     const act = btn.dataset.cact;
     if (act === 'doorL') btn.classList.toggle('active', st.doorL);
     else if (act === 'doorR') btn.classList.toggle('active', st.doorR);
     else if (act === 'hood') btn.classList.toggle('active', st.hood);
-    else if (act === 'rearHatch') btn.classList.toggle('active', st.rearHatch);
+    else if (act === 'rearHatch') btn.classList.toggle('active', Boolean(aureliaState ? aureliaState.hatch : corvetteState?.rearHatch));
+    else if (act === 'spoiler') {
+      btn.hidden = !isAurelia;
+      btn.classList.toggle('active', Boolean(aureliaState?.spoilerRaised));
+    }
     else if (act === 'roof') {
+      btn.hidden = isAurelia;
+      if (isAurelia) return;
       btn.classList.toggle('active', st.roofClosed);
       btn.textContent = st.roofClosed ? 'Tavan: Kapalı' : 'Tavan: Açık';
     } else if (act === 'lights') {
       btn.classList.toggle('active', st.lightsOn);
     } else if (act === 'steer') {
-      btn.classList.toggle('active', st.steerDeg !== 0);
-      btn.textContent = `Direksiyon: ${st.steerDeg}°`;
+      btn.hidden = isAurelia;
+      if (isAurelia) return;
+      const steerDeg = 'steerDeg' in st ? st.steerDeg : 0;
+      btn.classList.toggle('active', steerDeg !== 0);
+      btn.textContent = `Direksiyon: ${steerDeg}°`;
     } else if (act === 'all') {
       btn.textContent = allOpen ? 'Hepsini Kapat' : 'Hepsini Aç';
     }
   });
-  if (activeChar.id === 'corvette') {
+  if (activeChar.id === 'corvette' || activeChar.id === 'aurelia') {
     optSpecial.checked = st.lightsOn;
-    specialOptionState.corvette = st.lightsOn;
+    specialOptionState[activeChar.id] = st.lightsOn;
   }
   if (evalMode) return;
-  if (st.doorL || st.doorR || st.hood || st.rearHatch || !st.roofClosed) {
+  if (st.doorL || st.doorR || st.hood || ('rearHatch' in st ? st.rearHatch : st.hatch) || !st.roofClosed) {
     corvetteClosingTime = 0;
     if (corvettePanelsExtended) return;
     corvettePanelsExtended = true;
-    if (activeChar.id === 'corvette') refreshCameraLayout(true);
+    if (activeChar.id === 'corvette' || activeChar.id === 'aurelia') refreshCameraLayout(true);
   } else if (corvettePanelsExtended && corvetteClosingTime === 0) {
     corvetteClosingTime = ROOF_TRAVEL_SECONDS;
   }
 }
 
 corvetteBuilt.setOnStateChange(syncCorvetteHudFromState);
+aureliaBuilt.setOnStateChange(syncCorvetteHudFromState);
 
 const steerCycle = [0, 24, -24];
 corvetteActionBtns.forEach((btn) => {
@@ -1353,7 +1391,15 @@ corvetteActionBtns.forEach((btn) => {
     if (!act) return;
     manualMode = false;
     syncMobileQuickAnim();
-    if (act === 'all') {
+    if (activeChar.id === 'aurelia') {
+      if (act === 'all') {
+        const st = aureliaBuilt.getInteractiveState();
+        aureliaBuilt.setAllOpen(!(st.doorL && st.doorR && st.hood && st.hatch && st.spoilerRaised));
+      } else if (act === 'rearHatch') aureliaBuilt.togglePart('hatch');
+      else if (act === 'spoiler') aureliaBuilt.togglePart('spoiler');
+      else if (act === 'steer') return;
+      else aureliaBuilt.togglePart(act as AureliaPartToggle);
+    } else if (act === 'all') {
       const st = corvetteBuilt.getInteractiveState();
       const allOpen = st.doorL && st.doorR && st.hood && st.rearHatch && !st.roofClosed;
       corvetteBuilt.setAllOpen(!allOpen);
@@ -1370,7 +1416,7 @@ corvetteActionBtns.forEach((btn) => {
 function syncQuadrixSubbarUI() {
   const isQuadrix = activeChar.id === 'quadrix';
   const isBoard = activeChar.id === 'quadrix-board';
-  const isCorvette = activeChar.id === 'corvette';
+  const isCorvette = activeChar.id === 'corvette' || activeChar.id === 'aurelia';
   quadrixSubbar.hidden = !isQuadrix;
   tetrisHud.hidden = !isBoard;
   tetrisTouchPad.hidden = !isBoard;
@@ -1445,9 +1491,9 @@ function prepareFootContactAnchors(entry: CharacterEntry) {
 function syncCharacterUI(opts?: { pose?: PosePreset; keepExplode?: boolean }) {
   document.body.dataset.theme = activeChar.id;
   charTitleEl.textContent = activeChar.label;
-  exportGlbBtn.textContent = activeChar.id === 'corvette' ? 'Animasyonlu GLB / Animated GLB' : 'GLB İndir';
+  exportGlbBtn.textContent = activeChar.id === 'corvette' ? 'Animasyonlu GLB / Animated GLB' : activeChar.id === 'aurelia' ? 'Aurelia GLB / Download GLB' : 'GLB İndir';
   charButtons.forEach((b) => b.classList.toggle('active', b.dataset.char === activeChar.id));
-  underbodyCameraButton.hidden = activeChar.id !== 'corvette';
+  underbodyCameraButton.hidden = activeChar.id !== 'corvette' && activeChar.id !== 'aurelia';
   activeView = resolveCameraPreset(activeView, activeChar.id);
   setActiveCamButton(activeView);
   syncQuadrixSubbarUI();
@@ -1523,7 +1569,7 @@ function switchCharacter(id: CharacterId, opts?: { pose?: PosePreset }) {
   pendingHover = null;
   scene.remove(activeChar.root);
   activeChar = nextEntry;
-  studio.setShadowCacheEnabled(activeChar.id === 'corvette');
+  studio.setShadowCacheEnabled(activeChar.id === 'corvette' || activeChar.id === 'aurelia');
   scene.add(activeChar.root);
   if (activeChar.id === 'quadrix-board' && !evalMode) {
     activeView = 'front';
@@ -1665,6 +1711,8 @@ corvetteBuilt.setOnModelLoaded(() => {
   }
   syncCorvetteHudFromState(corvetteBuilt.getInteractiveState());
 });
+
+aureliaBuilt.setOnModelLoaded(() => refreshOnGlbReady(aureliaEntry));
 
 const refreshOnGlbReady = (entry: CharacterEntry) => {
   prepareFootContactAnchors(entry);
@@ -1820,13 +1868,14 @@ function animate() {
   if (activeChar.id === 'quadrix-board') quadrixBoardBuilt.updateGame(delta);
   if (!manualMode) {
     const motionDelta = delta * animSpeed;
-    if (activeChar.id === 'corvette') {
-      corvetteBuilt.animator.update(motionDelta, elapsed, delta);
+    if (activeChar.id === 'corvette' || activeChar.id === 'aurelia') {
+      if (activeChar.id === 'corvette') corvetteBuilt.animator.update(motionDelta, elapsed, delta);
+      else aureliaBuilt.animator.update(motionDelta, elapsed, delta);
       if (corvetteClosingTime > 0) {
         corvetteClosingTime = Math.max(0, corvetteClosingTime - delta);
         if (corvetteClosingTime === 0) {
           corvettePanelsExtended = false;
-          cameraBounds.delete('corvette');
+          cameraBounds.delete(activeChar.id);
           refreshCameraLayout(true);
         }
       }
