@@ -431,6 +431,21 @@ def add_aurelia_class_a_body(chassis):
     for seam_index, y in enumerate((-0.78, -0.46, -0.14, 0.18, 0.50, 0.82)):
         add_box(f"aurelia-battery-cross-rib-{seam_index}", (0.60, 0.022, 0.018), battery, chassis,
                 (0.0, y, 0.178), bevel=0.003)
+    spring_material = bpy.data.materials.get("aurelia-copper-accent") or carbon
+    for side in (-1, 1):
+        for y, tag in ((-1.37, "front"), (1.36, "rear")):
+            for ring_index in range(6):
+                bpy.ops.mesh.primitive_torus_add(
+                    major_radius=0.055,
+                    minor_radius=0.009,
+                    major_segments=16,
+                    minor_segments=6,
+                    location=(side * 0.54, y, 0.29 + ring_index * 0.030),
+                )
+                spring = bpy.context.object
+                spring.name = f"aurelia-{tag}-spring-{side}-{ring_index}"
+                spring.parent = chassis
+                spring.data.materials.append(spring_material)
     for side in (-1, 1):
         add_box(f"aurelia-rear-exhaust-{side}", (0.26, 0.045, 0.11), carbon, chassis,
                 (side * 0.65, 2.47, 0.51), bevel=0.014)
