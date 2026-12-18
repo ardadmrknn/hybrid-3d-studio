@@ -1,9 +1,8 @@
-"""Build Aurelia from the verified Corvette Class-A production mesh.
+"""Build Aurelia from the verified Corvette mechanical and cockpit asset.
 
-The Corvette line already contains the continuous body loft, real wheel wells,
-contoured doors, cockpit, underbody and articulated panel topology required by
-the Aurelia reference. This adapter keeps that geometry and changes the visible
-identity to Aurelia while preserving the runtime pivot contract.
+The source GLB supplies the articulated pivots, interior, wheels and underbody.
+The exterior is rebuilt as an Aurelia Class-A loft with its own greenhouse,
+fascia, doors and rear treatment while preserving the runtime pivot contract.
 """
 
 import hashlib
@@ -12,6 +11,7 @@ import math
 import os
 
 import bpy
+import bmesh
 from mathutils import Vector
 
 
@@ -74,10 +74,16 @@ def rename_and_recolor_materials():
             set_value(material, "Roughness", 0.20)
         elif new_name == "aurelia-smoked-glass":
             set_color(material, (0.002, 0.008, 0.012))
-            set_value(material, "Metallic", 0.05)
-            set_value(material, "Roughness", 0.18)
+            set_value(material, "Metallic", 0.0)
+            set_value(material, "Roughness", 0.92)
             set_value(material, "Alpha", 1.0)
             set_value(material, "Transmission Weight", 0.0)
+            set_value(material, "Specular IOR Level", 0.0)
+            set_value(material, "Coat Weight", 0.0)
+        elif new_name == "aurelia-seat-leather":
+            set_color(material, (0.012, 0.015, 0.018))
+            set_value(material, "Metallic", 0.02)
+            set_value(material, "Roughness", 0.46)
     if bpy.data.materials.get("aurelia-green-shadow") is None:
         source = bpy.data.materials.get("aurelia-deep-forest-green")
         if source is not None:
@@ -134,6 +140,226 @@ def remove_corvette_identity():
             bpy.data.objects.remove(obj, do_unlink=True)
 
 
+def remove_corvette_exterior():
+    """Clear Corvette-specific exterior panels before the Aurelia loft is added."""
+    remove_tokens = (
+        "body-shell", "cabin-bulkhead", "cabin-rear-glass", "a-pillars", "b-pillar", "roof-panel", "roof-headliner", "roof-side-seal",
+        "windshield", "wiper", "hood-skin", "hood-liner", "hood-latch", "hood-strut",
+        "frunk", "front-lower-cheek", "front-upper-brow", "front-splitter", "front-eblade",
+        "front-strut", "grille", "hl-", "headlight", "door-skin", "door-glass",
+        "door-aftcap", "door-silltop", "door-spear", "mirror-cap", "mirror-glass", "mirror-stalk",
+        "rear-fascia", "rear-vent", "rear-subframe-closeout", "rear-spoiler-base", "rear-louver",
+        "rear-plate", "rocker", "rocker-wing", "tl-", "exhaust-bore", "exhaust-outer",
+        "nacelle", "scoop-", "steer-shroud", "wheelwell",
+    )
+    for obj in list(bpy.data.objects):
+        if obj.type != "MESH":
+            continue
+        lowered = obj.name.lower()
+        if any(token in lowered for token in remove_tokens):
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+
+def add_local_mesh(name, vertices, faces, material, parent, bevel=0.0, smooth=False):
+    mesh = bpy.data.meshes.new(f"{name}-mesh")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.parent = parent
+    obj.location = (0.0, 0.0, 0.0)
+    if material is not None:
+        mesh.materials.append(material)
+    if smooth:
+        for polygon in mesh.polygons:
+            polygon.use_smooth = True
+    if bevel > 0.0:
+        modifier = obj.modifiers.new("edge-softening", "BEVEL")
+        modifier.width = bevel
+        modifier.segments = 3
+    return obj
+
+
+def add_aurelia_class_a_body(chassis):
+    paint = bpy.data.materials.get("aurelia-deep-forest-green")
+    carbon = bpy.data.materials.get("aurelia-forged-carbon")
+    glass = bpy.data.materials.get("aurelia-smoked-glass")
+    tail = bpy.data.materials.get("aurelia-tail-lamp")
+    led = bpy.data.materials.get("aurelia-led-lamp")
+    sections = (
+        (-2.44, 0.66, 0.38, 0.62, 0.66),
+        (-2.24, 0.92, 0.31, 0.70, 0.78),
+        (-1.88, 1.08, 0.27, 0.73, 0.90),
+        (-1.30, 1.16, 0.24, 0.75, 0.92),
+        (-0.62, 1.20, 0.23, 0.74, 0.90),
+        (0.10, 1.21, 0.23, 0.72, 0.91),
+        (0.78, 1.22, 0.24, 0.74, 0.90),
+        (1.35, 1.23, 0.27, 0.78, 0.91),
+        (1.82, 1.17, 0.31, 0.80, 0.95),
+        (2.18, 1.06, 0.37, 0.76, 0.85),
+        (2.42, 0.88, 0.44, 0.69, 0.75),
+    )
+    rings = []
+    for y, width, bottom, shoulder, crown in sections:
+        rings.append([
+            (0.0, y, crown),
+            (0.46 * width, y, crown - 0.012),
+            (0.82 * width, y, shoulder + 0.018),
+            (width, y, shoulder - 0.055),
+            (1.01 * width, y, bottom + 0.15),
+            (0.82 * width, y, bottom + 0.025),
+            (0.0, y, bottom),
+            (-0.82 * width, y, bottom + 0.025),
+            (-1.01 * width, y, bottom + 0.15),
+            (-width, y, shoulder - 0.055),
+            (-0.82 * width, y, shoulder + 0.018),
+            (-0.46 * width, y, crown - 0.012),
+        ])
+    vertices = [point for ring in rings for point in ring]
+    faces = []
+    ring_size = len(rings[0])
+    for index in range(len(rings) - 1):
+        start = index * ring_size
+        next_start = (index + 1) * ring_size
+        for edge in range(ring_size):
+            edge_next = (edge + 1) % ring_size
+            faces.append((start + edge, next_start + edge, next_start + edge_next, start + edge_next))
+    faces.append(tuple(range(ring_size - 1, -1, -1)))
+    end = (len(rings) - 1) * ring_size
+    faces.append(tuple(end + edge for edge in range(ring_size)))
+    body = add_mesh("aurelia-class-a-body", vertices, faces, paint, chassis, bevel=0.008, smooth=True)
+    body.data.update()
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(body.data)
+    bm.free()
+
+    # A low, continuous greenhouse with the same shared section curves as the body.
+    add_mesh(
+        "aurelia-greenhouse-windshield",
+        [(-0.68, -1.08, 0.78), (0.68, -1.08, 0.78), (0.54, -0.72, 1.12), (-0.54, -0.72, 1.12)],
+        [(0, 1, 2, 3)], glass, chassis, bevel=0.006,
+    )
+    add_mesh(
+        "aurelia-greenhouse-roof",
+        [(-0.54, -0.72, 1.12), (0.54, -0.72, 1.12), (0.56, 0.86, 1.04), (-0.56, 0.86, 1.04)],
+        [(0, 1, 2, 3)], glass, chassis, bevel=0.006,
+    )
+    add_mesh(
+        "aurelia-greenhouse-rear-glass",
+        [(-0.56, 0.86, 1.04), (0.56, 0.86, 1.04), (0.72, 1.27, 0.84), (-0.72, 1.27, 0.84)],
+        [(0, 1, 2, 3)], glass, chassis, bevel=0.006,
+    )
+    for side in (-1, 1):
+        side_window = add_mesh(
+            f"aurelia-side-window-{side}",
+            [(side * 1.135, -1.02, 0.79), (side * 1.055, -0.70, 1.10),
+             (side * 1.055, 0.82, 1.03), (side * 1.16, 1.24, 0.84)],
+            [(0, 1, 2, 3)], glass, chassis, bevel=0.004,
+        )
+        door_pivot = bpy.data.objects.get("aurelia-door-l" if side > 0 else "aurelia-door-r")
+        if door_pivot is not None:
+            window_world = side_window.matrix_world.copy()
+            side_window.parent = door_pivot
+            side_window.matrix_world = window_world
+        add_mesh(f"aurelia-a-pillar-{side}",
+                 [(side * 1.226, -1.03, 0.78), (side * 1.226, -0.98, 0.80),
+                  (side * 1.226, -0.68, 1.10), (side * 1.226, -0.72, 1.08)],
+                 [(0, 1, 2, 3)], carbon, chassis)
+        add_mesh(f"aurelia-b-pillar-{side}",
+                 [(side * 1.226, -0.03, 0.80), (side * 1.226, 0.05, 0.80),
+                  (side * 1.226, 0.05, 1.07), (side * 1.226, -0.03, 1.07)],
+                 [(0, 1, 2, 3)], carbon, chassis)
+        add_mesh(f"aurelia-c-pillar-{side}",
+                 [(side * 1.226, 0.80, 1.03), (side * 1.226, 0.87, 1.02),
+                  (side * 1.226, 1.26, 0.83), (side * 1.226, 1.20, 0.85)],
+                 [(0, 1, 2, 3)], carbon, chassis)
+        add_box(f"aurelia-side-sill-{side}", (0.055, 1.92, 0.045), carbon, chassis,
+                (side * 1.22, -0.02, 0.24), bevel=0.008)
+
+    # Low, tapered doors follow the new belt line and remain children of the runtime pivots.
+    for side, pivot_name in ((1, "aurelia-door-l"), (-1, "aurelia-door-r")):
+        pivot = bpy.data.objects.get(pivot_name)
+        if pivot is None:
+            continue
+        px, py, pz = pivot.location
+        world = [
+            (side * 1.18, -0.90, 0.34), (side * 1.20, 0.46, 0.36),
+            (side * 1.16, 0.47, 0.77), (side * 1.15, -0.82, 0.79),
+        ]
+        local = [(x - px, y - py, z - pz) for x, y, z in world]
+        add_local_mesh(f"aurelia-door-skin-{side}", local, [(0, 1, 2, 3)], paint, pivot, bevel=0.012, smooth=True)
+        add_local_mesh(f"aurelia-door-inset-{side}",
+                       [(x - px, y - py, z - pz) for x, y, z in [
+                           (side * 1.186, -0.52, 0.45), (side * 1.191, 0.22, 0.46),
+                           (side * 1.175, 0.23, 0.56), (side * 1.173, -0.48, 0.55),
+                       ]], [(0, 1, 2, 3)], carbon, pivot, bevel=0.004)
+
+    hood = bpy.data.objects.get("aurelia-hood")
+    if hood is not None:
+        hx, hy, hz = hood.location
+        hood_world = [
+            (-0.48, -2.35, 0.62), (0.48, -2.35, 0.62),
+            (0.98, -1.02, 0.76), (-0.98, -1.02, 0.76),
+            (-0.48, -2.35, 0.60), (0.48, -2.35, 0.60),
+            (0.98, -1.02, 0.74), (-0.98, -1.02, 0.74),
+        ]
+        hood_local = [(x - hx, y - hy, z - hz) for x, y, z in hood_world]
+        add_local_mesh("aurelia-hood-panel", hood_local,
+                       [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1),
+                        (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], paint, hood, bevel=0.008, smooth=True)
+
+    hatch = bpy.data.objects.get("aurelia-hatch")
+    if hatch is not None:
+        hx, hy, hz = hatch.location
+        hatch_world = [
+            (-0.70, 1.10, 0.88), (0.70, 1.10, 0.88),
+            (0.76, 2.30, 0.66), (-0.76, 2.30, 0.66),
+            (-0.70, 1.10, 0.84), (0.70, 1.10, 0.84),
+            (0.76, 2.30, 0.62), (-0.76, 2.30, 0.62),
+        ]
+        hatch_local = [(x - hx, y - hy, z - hz) for x, y, z in hatch_world]
+        add_local_mesh("aurelia-hatch-panel", hatch_local,
+                       [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1),
+                        (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], paint, hatch, bevel=0.008, smooth=True)
+
+    # Front signature, headlamps, and splitter.
+    add_mesh("aurelia-front-grille", [(-0.72, -2.455, 0.35), (0.72, -2.455, 0.35),
+                                      (0.62, -2.46, 0.51), (-0.62, -2.46, 0.51)],
+             [(0, 1, 2, 3)], carbon, chassis, bevel=0.008)
+    add_box("aurelia-front-splitter", (1.72, 0.18, 0.035), carbon, chassis, (0.0, -2.45, 0.30), bevel=0.012)
+    for side in (-1, 1):
+        add_box(f"aurelia-headlamp-{side}", (0.28, 0.052, 0.035), led, chassis,
+                (side * 0.78, -2.425, 0.64), bevel=0.008, rot=(0.0, 0.0, side * 0.24))
+        add_mesh(f"aurelia-side-intake-{side}",
+                 [(side * 1.19, 0.22, 0.52), (side * 1.215, 0.65, 0.55),
+                  (side * 1.22, 0.52, 0.79), (side * 1.20, 0.26, 0.73)],
+                 [(0, 1, 2, 3)], carbon, chassis, bevel=0.006)
+
+    # Rear tail-bar and integrated diffuser keep the reference's wide, clean rear.
+    add_box("aurelia-tail-light-bar", (1.44, 0.035, 0.045), tail, chassis, (0.0, 2.44, 0.78), bevel=0.008)
+    add_box("aurelia-rear-diffuser", (1.42, 0.16, 0.11), carbon, chassis, (0.0, 2.44, 0.33), bevel=0.012)
+    for side in (-1, 1):
+        add_box(f"aurelia-rear-exhaust-{side}", (0.26, 0.045, 0.11), carbon, chassis,
+                (side * 0.65, 2.47, 0.51), bevel=0.014)
+
+    for side in (-1, 1):
+        for wheel_y, wheel_r, tag in ((-1.29, 0.37, "front"), (1.43, 0.40, "rear")):
+            points = []
+            faces = []
+            segments = 18
+            for index in range(segments + 1):
+                angle = math.pi * index / segments
+                y = wheel_y + math.cos(angle) * wheel_r
+                z = 0.34 + math.sin(angle) * wheel_r
+                points.extend([(side * 1.226, y, z), (side * 1.229, y, z)])
+            for index in range(segments):
+                start = index * 2
+                faces.append((start, start + 1, start + 3, start + 2))
+            add_mesh(f"aurelia-{tag}-arch-{side}", points, faces, carbon, chassis, bevel=0.004)
+
+
 def add_box(name, size, material, parent, location, bevel=0.0, rot=(0.0, 0.0, 0.0)):
     bpy.ops.mesh.primitive_cube_add(location=location, rotation=rot)
     obj = bpy.context.object
@@ -178,22 +404,10 @@ def add_mesh(name, vertices, faces, material, parent, bevel=0.0, smooth=False):
 def add_aurelia_rear_lamp_and_spoiler(chassis):
     tail = bpy.data.materials.get("aurelia-tail-lamp")
     carbon = bpy.data.materials.get("aurelia-forged-carbon")
-    paint_dark = bpy.data.materials.get("aurelia-green-shadow")
     for obj in list(bpy.data.objects):
         if obj.type == "MESH" and "spoiler" in obj.name.lower():
             bpy.data.objects.remove(obj, do_unlink=True)
 
-    add_box("aurelia-tail-light-bar", (1.34, 0.028, 0.034), tail, chassis, (0.0, 2.43, 0.77), bevel=0.008)
-    add_mesh(
-        "aurelia-rear-bumper-overlay",
-        [(-0.82, 2.435, 0.36), (0.82, 2.435, 0.36), (0.72, 2.435, 0.62), (-0.72, 2.435, 0.62)],
-        [(0, 1, 2, 3)], paint_dark, chassis, bevel=0.008,
-    )
-    add_mesh(
-        "aurelia-rear-diffuser-overlay",
-        [(-0.54, 2.452, 0.24), (0.54, 2.452, 0.24), (0.44, 2.452, 0.38), (-0.44, 2.452, 0.38)],
-        [(0, 1, 2, 3)], carbon, chassis, bevel=0.006,
-    )
     spoiler = bpy.data.objects.new("aurelia-rear-spoiler", None)
     spoiler.empty_display_type = "PLAIN_AXES"
     spoiler.empty_display_size = 0.12
@@ -219,13 +433,21 @@ def add_aurelia_five_spoke_wheels():
             z = math.sin(angle) * radius * 0.38
             add_box(
                 f"aurelia-five-spoke-{pivot_name}-{spoke}",
-                (0.028, radius * 0.62, 0.024),
+                (0.034, radius * 0.74, 0.028),
                 aluminum,
                 pivot,
-                (side * 0.115, y, z),
+                (side * 0.125, y * 1.16, z * 1.16),
                 bevel=0.008,
                 rot=(angle, 0.0, 0.0),
             )
+
+
+def position_aurelia_wheels():
+    for name in ("aurelia-wheel-fl", "aurelia-wheel-fr", "aurelia-wheel-rl", "aurelia-wheel-rr"):
+        wheel = bpy.data.objects.get(name)
+        if wheel is None:
+            continue
+        wheel.location.x = 1.08 if wheel.location.x >= 0.0 else -1.08
 
 
 def reshape_aurelia_body_shell():
@@ -245,6 +467,12 @@ def reshape_aurelia_body_shell():
         if world.y < -1.0 and world.z > 0.76:
             world.z -= 0.035
         vertex.co = inverse @ world
+    body.data.update()
+    bmesh_data = bmesh.new()
+    bmesh_data.from_mesh(body.data)
+    bmesh.ops.recalc_face_normals(bmesh_data, faces=bmesh_data.faces)
+    bmesh_data.to_mesh(body.data)
+    bmesh_data.free()
     body.data.update()
 
 
@@ -346,9 +574,10 @@ def build_aurelia():
     rename_runtime_nodes()
     rename_and_recolor_materials()
     remove_corvette_identity()
+    remove_corvette_exterior()
     chassis = bpy.data.objects["aurelia-chassis"]
-    reshape_aurelia_body_shell()
-    add_aurelia_fastback_and_front_fascia(chassis)
+    position_aurelia_wheels()
+    add_aurelia_class_a_body(chassis)
     add_aurelia_five_spoke_wheels()
     spoiler = add_aurelia_rear_lamp_and_spoiler(chassis)
     build_animations(chassis, spoiler)
